@@ -7,7 +7,7 @@ import h5py
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from test_wip_import import temporary
-from processor import convert_to_h5,_build_h5_filename
+from processor import convert_to_h5,_build_h5_filename,copy_file_to_vault
 from vault_naming import measurement_filename
 from vault_assets import describe,audit,quarantine,restore,rename_prepare,rename_finish,resolve_paths
 
@@ -66,5 +66,30 @@ class VaultTests(unittest.TestCase):
             source=root/'Project.wip';source.write_bytes(b'unchanged')
             receipt=quarantine(str(root),str(uuid.uuid4()),['Project.wip'],[],GROUP)
             self.assertTrue(source.exists());self.assertTrue(receipt['errors'])
+    def test_sem_tif_and_generic_files_are_resolved_described_and_not_renamed_to_h5(self):
+        with temporary() as directory:
+            root=Path(directory)
+            sem_dir=root/'SERS'/'A24-c4 - ME PC Au'/'SEM'/'2026'
+            sem_dir.mkdir(parents=True,exist_ok=True)
+            tif=sem_dir/'Muestra A24-C4_023.tif';tif.write_bytes(b'II*\x00fake-tiff')
+            csv=sem_dir/'conditions.csv';csv.write_text('HV,Curr\n3,13\n',encoding='utf-8')
+            tif_rel=tif.relative_to(root).as_posix();csv_rel=csv.relative_to(root).as_posix()
+            resolved=resolve_paths(str(root),[tif_rel,csv_rel])['mapping']
+            self.assertEqual(resolved[tif_rel],tif_rel);self.assertEqual(resolved[csv_rel],csv_rel)
+            described=describe(str(root),[tif_rel,csv_rel],GROUP)['assets']
+            self.assertEqual(described[0]['kind'],'image');self.assertEqual(described[1]['kind'],'raw_file')
+            staged=rename_prepare(str(root),[tif_rel,csv_rel],{**metadata(),'technique':'SEM','parameters':{'HV':'3 KV','Curr':'13 uA'}},[])
+            self.assertIsNone(staged['operation_id']);self.assertEqual(staged['renamed_paths'],{})
+            self.assertTrue(tif.is_file());self.assertTrue(csv.is_file())
+            # Re-copying the exact same file is idempotent (no _1 duplicate); different content gets _1.
+            src_dir=root/'incoming';src_dir.mkdir()
+            src_a=src_dir/'Muestra A24-C4_023.tif';src_a.write_bytes(b'II*\x00fake-tiff')
+            sem_meta={**metadata(),'sample_code':'A24-c4','sample_name':'ME PC Au','technique':'SEM'}
+            first_path,first_rel=copy_file_to_vault(src_a,sem_meta,str(root))
+            second_path,second_rel=copy_file_to_vault(src_a,sem_meta,str(root))
+            self.assertEqual(first_rel,second_rel);self.assertEqual(first_path,second_path)
+            src_a.write_bytes(b'II*\x00different-tiff-content')
+            third_path,third_rel=copy_file_to_vault(src_a,sem_meta,str(root))
+            self.assertNotEqual(first_rel,third_rel);self.assertIn('_1.tif',third_path.name)
 
 if __name__=='__main__':unittest.main(verbosity=2)

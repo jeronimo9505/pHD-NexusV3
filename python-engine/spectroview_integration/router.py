@@ -1,6 +1,7 @@
 """Local-only integration API. Scientific execution stays in the isolated worker."""
 import csv
 import io
+import json
 from pathlib import Path
 import threading
 from typing import Literal
@@ -13,7 +14,7 @@ from wip_api import local_desktop
 
 from . import bridge
 from .dataset import NexusDataset, resolve_source, file_hash
-from .runs import load_run, run_directory, _exclusive_run
+from .runs import load_run, run_directory, _exclusive_run, _atomic_json
 
 
 router = APIRouter(prefix='/api/spectroview/v1', dependencies=[Depends(local_desktop)])
@@ -35,9 +36,20 @@ class Create(Source):
     spec: dict
 
 
+class GuidedCreate(Create):
+    workflow: dict | None = None
+
+
 class Preview(Create):
     index: int = Field(default=0, ge=0)
     mode: Literal['initial', 'fit'] = 'initial'
+
+
+@router.post('/prepare')
+def prepare(request: Preview):
+    return call(lambda: bridge.invoke('prepare', vault=request.vault_root,
+                                     source=request.h5_relative_path,
+                                     spec={'spec': request.spec, 'index': request.index}))
 
 
 class SelectionPreview(Create):
@@ -125,9 +137,19 @@ def runs(request: Source):
 
 
 @router.post('/create')
-def create(request: Create):
-    return call(lambda: bridge.invoke('create', vault=request.vault_root,
-                                      source=request.h5_relative_path, spec=request.spec))
+def create(request: GuidedCreate):
+    def operation():
+        if request.workflow is not None:
+            encoded = json.dumps(request.workflow, allow_nan=False)
+            if len(encoded.encode('utf-8')) > 2_000_000:
+                raise ValueError('Review history is too large')
+        result = bridge.invoke('create', vault=request.vault_root,
+                               source=request.h5_relative_path, spec=request.spec)
+        if request.workflow is not None:
+            result['workflow'] = request.workflow
+            _atomic_json(run_directory(request.vault_root, result['run_id']) / 'manifest.json', result)
+        return result
+    return call(operation)
 
 
 @router.post('/preview')

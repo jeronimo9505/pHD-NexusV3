@@ -20,7 +20,7 @@ const DeconvolutionView = dynamic(() => import('./deconvolution-view').then(modu
 const FittingView = dynamic(() => import('./fitting-view').then(module => module.FittingView));
 const RgiView = dynamic(() => import('./rgi-view').then(module => module.RgiView));
 const Rgi2View = dynamic(() => import('./rgi2-view').then(module => module.Rgi2View));
-const SpectroviewWorkspace = dynamic(() => import('../spectroview/workspace').then(module => module.SpectroviewWorkspace));
+import { SpectroviewWorkspace } from '../spectroview/workspace';
 import { getLogbooksAction, registerGroupedH5FileAction } from '@/features/samples/actions';
 import { getVaultSamplesAction } from '../actions';
 import { Logbook } from '@/features/samples/types';
@@ -45,7 +45,7 @@ export function DesktopMapAnalyzer({ groupId }: { groupId: string }) {
     // Global dimension settings derived from metadata, but can be updated
     const [mapDim, setMapDim] = useState({ w: 0, h: 0 });
     const [stepSize, setStepSize] = useState(1.0); // Default 1.0 micron per spectrum
-    const [physicalSize, setPhysicalSize] = useState<{width: number; height: number} | undefined>();
+    const [physicalSize, setPhysicalSize] = useState<{ width: number; height: number } | undefined>();
     const [nSpectra, setNSpectra] = useState(0);
     const [dismissedBanners, setDismissedBanners] = useState<Set<string>>(new Set());
     const [fileSettings, setFileSettings] = useState<Record<string, { w?: number, h?: number, stepSize?: number }>>({});
@@ -57,17 +57,19 @@ export function DesktopMapAnalyzer({ groupId }: { groupId: string }) {
         const controller = new AbortController();
         let active = true;
         void fetch(`${SCIENCE_ENGINE_URL}/api/vault-assets/workspace-metadata`, {
-            method: 'POST', headers: {'Content-Type':'application/json'}, signal: controller.signal,
-            body: JSON.stringify({vault_root: vaultRoot, group_id: groupId, paths:[selectedH5]})
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+            body: JSON.stringify({ vault_root: vaultRoot, group_id: groupId, paths: [selectedH5] })
         }).then(async response => {
             if (!response.ok) throw new Error('Restart the Python engine to read measurement metadata.');
             const result = await response.json();
-            if (active && result.files?.[0]) setSessionFiles(files => files.map(item => item.h5_relative_path === selectedH5 ? {...item,...result.files[0],
+            if (active && result.files?.[0]) setSessionFiles(files => files.map(item => item.h5_relative_path === selectedH5 ? {
+                ...item, ...result.files[0],
                 parameters: item.parameters && Object.keys(item.parameters).length ? item.parameters : result.files[0].parameters,
                 sample_id: item.sample_id || result.files[0].sample_id, sample_code: item.sample_code || result.files[0].sample_code,
-                workspace_metadata_loaded:true} : item));
-        }).catch(error => {if (active && error.name !== 'AbortError') toast.warning(error.message);});
-        return () => {active = false; controller.abort();};
+                workspace_metadata_loaded: true
+            } : item));
+        }).catch(error => { if (active && error.name !== 'AbortError') toast.warning(error.message); });
+        return () => { active = false; controller.abort(); };
     }, [selectedH5, vaultRoot, groupId, sessionFiles]);
 
     useEffect(() => {
@@ -78,7 +80,7 @@ export function DesktopMapAnalyzer({ groupId }: { groupId: string }) {
         const size = physicalMapSize(file.parameters);
         const stepX = size && w ? size.width / w : undefined, stepY = size && h ? size.height / h : undefined;
         const isotropicStep = stepX && stepY && Math.abs(stepX - stepY) < 1e-6 ? stepX : undefined;
-        setMapDim({w, h});
+        setMapDim({ w, h });
         setPhysicalSize(settings ? undefined : size);
         setStepSize(settings?.stepSize ?? isotropicStep ?? 1);
         setNSpectra(file.n_spectra || 0);
@@ -177,8 +179,10 @@ export function DesktopMapAnalyzer({ groupId }: { groupId: string }) {
                 const scannedByPath = new Map(allVaultFiles.map(file => [file.h5_relative_path, file]));
                 filesToImport = filesToImport.map(file => {
                     const scanned = scannedByPath.get(file.h5_relative_path);
-                    return scanned ? {...scanned, ...file, map_width: scanned.map_width || file.map_width, map_height: scanned.map_height || file.map_height,
-                        n_spectra: scanned.n_spectra || file.n_spectra, parameters: file.parameters || scanned.parameters} : file;
+                    return scanned ? {
+                        ...scanned, ...file, map_width: scanned.map_width || file.map_width, map_height: scanned.map_height || file.map_height,
+                        n_spectra: scanned.n_spectra || file.n_spectra, parameters: file.parameters || scanned.parameters
+                    } : file;
                 });
 
                 // Helper to get all ancestors of a file stem
@@ -587,20 +591,20 @@ export function DesktopMapAnalyzer({ groupId }: { groupId: string }) {
                         </div>
 
                         <div className="flex items-center gap-4">
-                             {(mode === 'graphene' || mode === 'analytics') && (
-                                 <button
-                                     onClick={() => setApplySnv(!applySnv)}
-                                     className={cn(
-                                         "px-3 py-1.5 rounded-xl border text-xs font-bold transition-all flex items-center gap-2",
-                                         applySnv ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white border-slate-200 text-slate-500 hover:border-slate-300"
-                                     )}
-                                 >
-                                     <div className={cn("w-2 h-2 rounded-full", applySnv ? "bg-indigo-500 animate-pulse" : "bg-slate-300")} />
-                                     SNV Norm
-                                 </button>
-                             )}
+                            {(mode === 'graphene' || mode === 'analytics') && (
+                                <button
+                                    onClick={() => setApplySnv(!applySnv)}
+                                    className={cn(
+                                        "px-3 py-1.5 rounded-xl border text-xs font-bold transition-all flex items-center gap-2",
+                                        applySnv ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white border-slate-200 text-slate-500 hover:border-slate-300"
+                                    )}
+                                >
+                                    <div className={cn("w-2 h-2 rounded-full", applySnv ? "bg-indigo-500 animate-pulse" : "bg-slate-300")} />
+                                    SNV Norm
+                                </button>
+                            )}
 
-                             <div className="flex max-w-full overflow-x-auto bg-slate-100 p-1 rounded-xl border border-slate-200">
+                            <div className="flex max-w-full overflow-x-auto bg-slate-100 p-1 rounded-xl border border-slate-200">
                                 <button onClick={() => setMode('spectroview')} className={cn("shrink-0 px-4 py-1.5 rounded-lg text-xs font-bold transition-all", mode === 'spectroview' ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-indigo-600")}>
                                     SPECTROview
                                 </button>
@@ -835,19 +839,19 @@ export function DesktopMapAnalyzer({ groupId }: { groupId: string }) {
             </div>
 
             {isExplorerOpen && (
-            <VaultExplorerModal
-                groupId={groupId}
-                isOpen={isExplorerOpen}
-                onClose={() => setIsExplorerOpen(false)}
-                vaultRoot={vaultRoot}
-                onImport={handleImport}
-                onLoadWorkspace={(files) => {
-                    setSessionFiles(files);
-                    setIsExplorerOpen(false);
-                }}
-                dbLogbooks={dbLogbooks}
-                currentSessionFiles={sessionFiles}
-            />
+                <VaultExplorerModal
+                    groupId={groupId}
+                    isOpen={isExplorerOpen}
+                    onClose={() => setIsExplorerOpen(false)}
+                    vaultRoot={vaultRoot}
+                    onImport={handleImport}
+                    onLoadWorkspace={(files) => {
+                        setSessionFiles(files);
+                        setIsExplorerOpen(false);
+                    }}
+                    dbLogbooks={dbLogbooks}
+                    currentSessionFiles={sessionFiles}
+                />
             )}
         </div>
     );

@@ -6,7 +6,7 @@ import sys
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('operation', choices=['capabilities', 'inspect', 'create', 'resume', 'preview', 'preview-selection'])
+    parser.add_argument('operation', choices=['capabilities', 'inspect', 'create', 'resume', 'preview', 'preview-selection', 'prepare'])
     parser.add_argument('--vault')
     parser.add_argument('--source')
     parser.add_argument('--spec')
@@ -19,6 +19,9 @@ def main():
     elif args.operation == 'inspect':
         from .dataset import NexusDataset
         result = NexusDataset(args.vault, args.source).describe(include_hash=True)
+    elif args.operation == 'prepare':
+        from .preparation import prepare
+        result = prepare(args.vault, args.source, json.load(sys.stdin))
     elif args.operation in ('preview', 'preview-selection'):
         from .preview import preview, preview_selection
         operation = preview if args.operation == 'preview' else preview_selection

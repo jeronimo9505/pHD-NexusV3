@@ -2,15 +2,15 @@
 
 En este equipo el entorno de SPECTROview ya está instalado en `.venv` dentro de esta carpeta. Nexus continúa con su Python original; no instalar el lock de SPECTROview en el entorno principal.
 
-1. Iniciar/reiniciar el motor Python habitual de Nexus para cargar el nuevo router.
-2. Abrir Map Analyzer y seleccionar una adquisición HDF5 en la biblioteca existente.
-3. Abrir **SPECTROview**. Aparecen el espectro, preparación y editor de los ocho perfiles disponibles.
-4. Definir rango, fondo y picos. El pico inicial está en el centro del rango: es un punto de partida editable, no una identificación automática de grafeno.
+1. Reiniciar el motor Python habitual de Nexus para registrar el nuevo endpoint de preparación y recargar la interfaz.
+2. En Map Analyzer, seleccionar la adquisición y abrir **SPECTROview**. El asistente empieza en **Datos** con la señal original.
+3. **Preparación**: elegir intervalo y fondo, calcular **Previsualizar preparación**, comparar original/fondo/corregida y confirmar. El símbolo **ⓘ** explica la operación y los parámetros. No se necesita un modelo de picos válido para ver el fondo.
+4. **Modelo de picos**: construir componentes, consultar la ayuda de cada perfil, revisar la curva inicial y confirmar. Cambiar el modelo exige revisar de nuevo su prueba.
+5. **Ajuste de prueba**: elegir pérdida y pesos, ajustar uno o comparar hasta 32 índices, inspeccionar residuos y confirmar la revisión. Un estado `not_converged` exige revisar el ajuste; las opciones avanzadas incluyen iteraciones y tolerancias. Adoptar valores ajustados vuelve al paso de modelo.
+6. **Mapa y resultados**: revisar la receta y el número de espectros; guardar sin ejecutar o aplicar una nueva corrida. Consultar/reanudar análisis anteriores usa su propia receta. Copiar una receta al asistente es una acción explícita.
+7. Consultar mapa de parámetros/estados, inspeccionar puntos y exportar CSV. **Trazabilidad** muestra revisiones y recetas; el historial se conserva en el borrador y se incorpora al manifiesto al guardar.
 
-   Para revisar heterogeneidad, usar **Compare selected spectra before map fitting**: introducir hasta 32 índices únicos separados por comas o añadir el espectro inspeccionado. **Fit selection** calcula cada espectro con el modelo actual; la tabla permite inspeccionar sus componentes y residuos. Se conserva la selección en el navegador por adquisición; las curvas de comparación son temporales. Cambiar modelo o selección invalida la comparación. Los fallos individuales conservan su fila. Para guardar resultados persistentes, usar una corrida.
-5. Revisar la curva del modelo inicial y pulsar **1 · Fit selected spectrum**. Inspeccionar componentes, fondo, residuos, R² y RMSE. **Use fitted values as starting model** adopta explícitamente los valores libres respetando límites, parámetros fijos y expresiones; después volver a ajustar. Cambiar espectro o configuración invalida la vista previa anterior. **2 · Apply to map** queda habilitado tras un ajuste previo satisfactorio con la configuración actual. **Save analysis** guarda solamente la configuración. Los resultados guardados se consultan aparte mediante **Saved result**.
-6. Consultar estado, detener o reanudar. Los bloques confirmados se conservan; el bloque interrumpido se repite. El guardado se realiza automáticamente en el vault.
-7. Seleccionar parámetro del mapa y pulsar un punto para inspeccionar su ajuste/residuo; exportar CSV por píxel. Activar **Show processing status · all spectra** para incluir fallidos y pendientes y consultar sus conteos. Esta vista aparece también antes del primer bloque calculado. Sin geometría, presenta estados por índice de espectro, no posiciones físicas. Convergencia no equivale a validez científica. Los índices de una rejilla sin calibración se etiquetan como índices, no micras.
+La selección por índices del ajuste previo se conserva por adquisición en el navegador. Sus curvas son temporales; las corridas son persistentes. La revisión visual de un espectro no valida automáticamente todo el mapa. Cambiar intervalo/fondo invalida pasos dependientes; navegar hacia atrás está permitido sin modificar resultados guardados.
 
 Los artefactos están en `{vault}/.spectroview/runs/{run_id}/`: manifiesto JSON, bloques NPZ sin pickle, lock y salida del worker. No son nuevos archivos HDF5 de adquisición. Guardar el vault completo para conservar análisis. Una sesión reabierta recupera sus corridas de esos manifiestos, independientemente del borrador local del navegador.
 

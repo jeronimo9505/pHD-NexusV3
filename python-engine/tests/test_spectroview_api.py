@@ -155,6 +155,28 @@ class APITests(unittest.TestCase):
             response = self.client.post('/api/spectroview/v1/preview-selection', json={**self.source, 'spec': self.spec, 'indices': indices})
             self.assertEqual(response.status_code, 422, response.text)
 
+    def test_preparation_is_independent_of_peaks_and_matches_fit_baseline(self):
+        before = (self.root / 'test.h5').read_bytes()
+        for mode in (None, 'arpls', 'airpls', 'asls', 'modpoly'):
+            preparation = {'crop': [1540, 1620], 'baseline': {'mode': mode, 'coef': 5, 'order_max': 2}}
+            prepared = self.post('prepare', {**self.source, 'spec': preparation, 'index': 2}).json()
+            preview = self.post('preview', {**self.source, 'spec': {**self.spec, **preparation}, 'index': 2}).json()
+            np.testing.assert_allclose(prepared['baseline'], preview['baseline'], atol=1e-10)
+            np.testing.assert_allclose(np.array(prepared['corrected']) + prepared['baseline'], prepared['raw'])
+            self.assertLess(prepared['channels'], prepared['original_channels'])
+        self.assertFalse((self.root / '.spectroview').exists())
+        self.assertEqual((self.root / 'test.h5').read_bytes(), before)
+        for spec in ({'crop': [1600, 1500]}, {'crop': [0, 1]}, {'baseline': {'mode': 'asls', 'coef': 1000}}, {'baseline': {'mode': 'modpoly', 'order_max': 1.5}}):
+            result = self.client.post('/api/spectroview/v1/prepare', json={**self.source, 'spec': spec})
+            self.assertEqual(result.status_code, 422, result.text)
+
+    def test_workflow_review_is_preserved_with_saved_recipe(self):
+        workflow = {'schema_version': 1, 'preparation_reviewed': True, 'model_reviewed': True, 'fit_reviewed': False, 'review_index': 2, 'journal': [{'step': 'Preparación', 'detail': 'Revisada', 'spec': self.spec}]}
+        run = self.post('create', {**self.source, 'spec': self.spec, 'workflow': workflow}).json()
+        restored = self.post('status', {'vault_root': str(self.root), 'run_id': run['run_id']}).json()
+        self.assertEqual(restored['workflow'], workflow)
+        self.assertEqual(restored['spec'], self.spec)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

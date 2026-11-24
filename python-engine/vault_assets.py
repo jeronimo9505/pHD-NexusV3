@@ -11,7 +11,9 @@ import math
 import h5py
 from vault_naming import parameters,measurement_filename
 
-EXTENSIONS={'.h5','.hdf5','.png','.jpg','.jpeg','.bmp'}
+HDF5_EXTENSIONS={'.h5','.hdf5'}
+IMAGE_EXTENSIONS={'.png','.jpg','.jpeg','.bmp','.tif','.tiff','.webp','.gif'}
+BLOCKED_EXTENSIONS={'.wip','.sqlite','.sqlite3','.db'}
 
 def json_safe(value):
     if isinstance(value,float) and not math.isfinite(value):return None
@@ -28,7 +30,9 @@ def bounded(root,relative,recovery=False):
     text=str(relative).replace('\\','/')
     if PureWindowsPath(text).drive or text.startswith('/') or '..' in Path(text).parts:raise ValueError('Use a path relative to the configured vault root')
     path=(root/text).resolve();path.relative_to(root)
-    if path.suffix.lower() not in EXTENSIONS:raise ValueError('Only measurement assets can be managed here; WIP source projects are retained')
+    suffix=path.suffix.lower()
+    if suffix=='.wip':raise ValueError('Only measurement assets can be managed here; WIP source projects are retained')
+    if suffix in BLOCKED_EXTENSIONS:raise ValueError('Internal database files cannot be managed as measurement assets')
     if not recovery and any(part.startswith('.') for part in Path(text).parts):raise ValueError('Recovery files are not active measurement files')
     return path
 
@@ -75,8 +79,10 @@ def describe_one(root,relative,group_id):
                     'range':[float(x[0]),float(x[-1])],'unit':'cm^-1',
                     'grid':{'x':attrs.get('map_width'),'y':attrs.get('map_height')}})
     parent=attrs.get('parent_file')
+    suffix=path.suffix.lower()
+    kind='derived_hdf5' if parent else 'raman_hdf5' if spectrum else 'archive' if suffix in HDF5_EXTENSIONS else 'image' if suffix in IMAGE_EXTENSIONS else 'raw_file'
     return {'id':str(attrs.get('phdnexus_asset_id') or uuid.uuid5(uuid.NAMESPACE_URL,str(group_id)+':'+checksum)),
-        'kind':'derived_hdf5' if parent else 'raman_hdf5' if spectrum else 'image' if path.suffix.lower() not in ('.h5','.hdf5') else 'archive',
+        'kind':kind,
         'locator':{'root':'data_vault','relative_path':path.relative_to(root).as_posix()},'sha256':checksum,'size':path.stat().st_size,
         'spectrum':spectrum,'parent_locator':{'root':'data_vault','relative_path':parent} if parent else None,
         'metadata':attrs,'wip_import':provenance}
@@ -224,7 +230,9 @@ def rename_prepare(vault_root,paths,metadata,protected_paths):
     params=metadata.get('parameters') or {key:metadata[key] for key in metadata.get('__order__',[]) if key in metadata}
     metadata={**metadata,'parameters':params}
     for relative in paths:
-        source=bounded(root,relative);info=describe_one(root,relative,metadata['group_id'])
+        source=bounded(root,relative)
+        if source.suffix.lower() not in HDF5_EXTENSIONS:continue
+        info=describe_one(root,relative,metadata['group_id'])
         attrs=info['metadata'];merged={**attrs,**metadata}
         destination=(root/_build_vault_subpath(merged)).resolve();destination.relative_to(root);destination.mkdir(parents=True,exist_ok=True)
         match=re.search(r'_Spot(\d+)',source.stem,re.I)

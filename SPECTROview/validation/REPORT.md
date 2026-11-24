@@ -68,3 +68,7 @@ No se han actualizado datos cloud ni distribuido un instalador; los originales p
 
 Pruebas frontend de eliminación segura y estado de preview pasan; ESLint pasa. Verificadas referencias P10/P2, borrado intermedio, restricciones preservadas y rechazo sin mutación. Acceso de lectura a Nexus funciona, pero navegación falló al identificar el proceso de la ventana; recuperación no encontró destino único. No se declara aceptación visual de SPECTROview.
 TypeScript sin emisión también pasa para esta entrega.
+
+## Asistente por pasos — 04-11-2026
+
+7 pruebas API pasan en 37.757 s. Endpoint prepare sin modelo: fondo equivalente al usado en preview (None/arpls/airpls/asls/modpoly), recorte consistente, fuente intacta, peticiones inválidas rechazadas. Historial de revisión se conserva en manifiesto y status. Prueba de firmas frontend pasa. El usuario asume validación visual; no se declara realizada.

@@ -661,11 +661,13 @@ def get_map_heatmap(request: HeatmapRequest):
             if not np.any(mask):
                 return {"success": False, "message": "No wavenumbers in selected range."}
                 
-            # Slice and aggregate (integral/sum)
+            # Slice and aggregate: use peak maximum when a wavenumber region is selected
             sliced = intensities[:, mask]
             
-            # Use sum or max? Sum is equivalent to area under curve
-            heatmap_data = np.sum(sliced, axis=1)
+            if request.start_wavenumber is not None and request.end_wavenumber is not None:
+                heatmap_data = np.max(sliced, axis=1)
+            else:
+                heatmap_data = np.sum(sliced, axis=1)
             
             return {
                 "success": True,

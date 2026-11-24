@@ -36,14 +36,16 @@ export async function prepareCharacterizationSave(groupId: string, type: string,
     } = { data };
     const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
     const root = native ? localStorage.getItem('phdnexus_vault_root') : null;
-    if (root && (data.local_h5_paths?.length || data.local_h5_path)) {
+    const allPaths = [...(data.local_h5_paths || []), ...(data.local_h5_path ? [data.local_h5_path] : [])].filter(Boolean);
+    const h5Paths = allPaths.filter((path: string) => /\.(h5|hdf5)$/i.test(path));
+    if (root && h5Paths.length) {
         const references = await getVaultReferencesAction(groupId, recordId);
         if (references.error)
             throw new Error(references.error);
-        const paths = data.local_h5_paths || [data.local_h5_path];
-        const resolved = await assetRequest<any>('resolve', { vault_root: root, group_id: groupId, paths });
+        const resolved = await assetRequest<any>('resolve', { vault_root: root, group_id: groupId, paths: h5Paths });
         data = replaceAssetPaths(data, resolved.mapping);
-        const staged = await assetRequest<any>('rename-prepare', { vault_root: root, group_id: groupId, paths: data.local_h5_paths || [data.local_h5_path],
+        const resolvedH5Paths = ([...(data.local_h5_paths || []), ...(data.local_h5_path ? [data.local_h5_path] : [])] as string[]).filter(path => /\.(h5|hdf5)$/i.test(path));
+        const staged = await assetRequest<any>('rename-prepare', { vault_root: root, group_id: groupId, paths: resolvedH5Paths,
             metadata: { ...data, ...sample, group_id: groupId, technique: type, parameters: normalizeCharacterizationData(data, type).asset_manifest.reviewed_parameters }, protected_paths: references.paths || [] });
         data = replaceAssetPaths(data, staged.renamed_paths);
         if (staged.operation_id)

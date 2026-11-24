@@ -199,12 +199,23 @@ def copy_file_to_vault(
 
     target_path = abs_dir / source_path.name
     
-    # If file exists, add a suffix to avoid overwriting
+    # If an identical file already exists at the destination, reuse it instead of duplicating.
     if target_path.exists():
+        import hashlib
+        def _sha256(p: Path) -> str:
+            with p.open("rb") as f:
+                return hashlib.file_digest(f, "sha256").hexdigest()
+        source_size = source_path.stat().st_size
+        if target_path.stat().st_size == source_size and _sha256(target_path) == _sha256(source_path):
+            relative_path = target_path.relative_to(Path(vault_root)).as_posix()
+            return target_path, relative_path
         stem = source_path.stem
         ext = source_path.suffix
         counter = 1
         while target_path.exists():
+            if target_path.stat().st_size == source_size and _sha256(target_path) == _sha256(source_path):
+                relative_path = target_path.relative_to(Path(vault_root)).as_posix()
+                return target_path, relative_path
             target_path = abs_dir / f"{stem}_{counter}{ext}"
             counter += 1
             

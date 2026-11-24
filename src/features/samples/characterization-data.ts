@@ -13,7 +13,7 @@ export function collectAssetPaths(data: Record<string, any>): string[] {
 }
 export function collectWorkspacePaths(value: unknown): string[] {
     if (typeof value === 'string')
-        return /\.(h5|hdf5|png|jpe?g)$/i.test(value) && !/^(?:[a-z]:|\/)/i.test(value) ? [value] : [];
+        return /\.(h5|hdf5|png|jpe?g|tiff?|bmp)$/i.test(value) && !/^(?:[a-z]:|\/)/i.test(value) ? [value] : [];
     if (Array.isArray(value))
         return value.flatMap(collectWorkspacePaths);
     if (value && typeof value === 'object')
@@ -32,7 +32,7 @@ export function replaceAssetPaths(value: any, mapping: Record<string, string>): 
 export function normalizeCharacterizationData(data: Record<string, any>, type: string): Record<string, any> {
     const keys: Array<string> = Array.isArray(data.__order__) ? data.__order__ : Object.keys(data).filter(key => !CHARACTERIZATION_SYSTEM_KEYS.has(key));
     const parameters = Object.fromEntries(keys.filter(key => !CHARACTERIZATION_SYSTEM_KEYS.has(key)).map(key => [key, data[key]]));
-    const manifest = data.asset_manifest || { version: 1, assets: collectAssetPaths(data).map(path => ({ kind: /\.h5$/i.test(path) ? 'raman_hdf5' : 'image', locator: { root: 'data_vault', relative_path: /^(?:[a-z]:|\/)/i.test(path) ? null : path }, ...(/^(?:[a-z]:|\/)/i.test(path) ? { original_path: path } : {}) })) };
+    const manifest = data.asset_manifest || { version: 1, assets: collectAssetPaths(data).map(path => ({ kind: /\.(h5|hdf5)$/i.test(path) ? 'raman_hdf5' : /\.(png|jpe?g|bmp|tiff?|webp|gif)$/i.test(path) ? 'image' : 'raw_file', locator: { root: 'data_vault', relative_path: /^(?:[a-z]:|\/)/i.test(path) ? null : path }, ...(/^(?:[a-z]:|\/)/i.test(path) ? { original_path: path } : {}) })) };
     return { ...data, asset_manifest: { ...manifest, version: 1, technique: type, reviewed_parameters: parameters,
             source: data.wip_import ? { kind: 'witec_project', sha256: data.wip_import.source_hash, object_id: data.wip_import.object_id,
                 locator: { root: 'witec_library', relative_path: data.wip_import.library?.relative_path || null }, original_path: data.wip_import.original_source_file_path || data.wip_import.source_file_path } : manifest.source || { kind: 'manual' } } };

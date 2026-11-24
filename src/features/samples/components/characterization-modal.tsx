@@ -229,6 +229,7 @@ export function CharacterizationModal({
     useEffect(()=>setNativeWip(hasNativeDrive()),[]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const submittingRef = useRef(false);
+    const ingestingRef = useRef(false);
     const saveRequestId=useRef(crypto.randomUUID());
     useEffect(()=>{if(isOpen)saveRequestId.current=initialData?.id||crypto.randomUUID();},[isOpen,initialData?.id,sample?.id]);
     const [isGeneratingDoc, setIsGeneratingDoc] = useState(false);
@@ -275,7 +276,8 @@ export function CharacterizationModal({
                     : undefined
             });
             if (selected) {
-                setLocalFilePaths(Array.isArray(selected) ? selected : [selected]);
+                const picked = Array.isArray(selected) ? selected : [selected];
+                setLocalFilePaths(prev => Array.from(new Set([...prev, ...picked])));
                 setIngestStatus('idle'); // Reset status on new selection
             }
         } catch (err) {
@@ -284,6 +286,7 @@ export function CharacterizationModal({
     };
 
     const handleDesktopFileIngest = async () => {
+        if (ingestingRef.current) return;
         if (localFilePaths.length === 0) {
             toast.error('Please select at least one raw data file.');
             return;
@@ -295,6 +298,15 @@ export function CharacterizationModal({
             return;
         }
 
+        const pendingIndices = localFilePaths
+            .map((fp, i) => ({ fp, i }))
+            .filter(({ fp, i }) => !h5RelativePaths[i] && !initialData?.data?.original_files?.includes(fp));
+        if (pendingIndices.length === 0) {
+            toast.info('All selected files are already saved in the Data Vault.');
+            return;
+        }
+
+        ingestingRef.current = true;
         setIngestStatus('loading');
         try {
             const analyte = dataFields.find(f => f.key.toLowerCase().includes('analyte'))?.value || '';
@@ -315,13 +327,9 @@ export function CharacterizationModal({
             const newH5Paths: string[] = [...h5RelativePaths];
             const newMeta = { ...fileMetadata };
             let lastPreview = '';
+            let ingestedCount = 0;
 
-            for (const filePath of localFilePaths) {
-                // Skip if already in list (basic check)
-                if (initialData?.data?.original_files?.includes(filePath)) continue;
-                // Avoid re-ingesting if we already have it in newH5Paths (from a previous partial ingest)
-                // Actually, let's just re-ingest to be safe if it's in localFilePaths but not yet committed
-                
+            for (const { fp: filePath, i } of pendingIndices) {
                 const result = await ingestFile({
                     file_path: filePath.trim(),
                     vault_root: currentVaultRoot.trim(),
@@ -338,7 +346,8 @@ export function CharacterizationModal({
                     is_generic: !(type === 'Raman' || type === 'SERS')
                 });
                 
-                newH5Paths.push(result.h5_relative_path);
+                newH5Paths[i] = result.h5_relative_path;
+                ingestedCount += 1;
                 if (result.preview_base64) lastPreview = result.preview_base64;
                 
                 newMeta[result.h5_relative_path] = {
@@ -404,10 +413,12 @@ export function CharacterizationModal({
             }
             if (lastPreview) setSpectrumPreviewB64(lastPreview);
             setIngestStatus('success');
-            toast.success(`${newH5Paths.length - h5RelativePaths.length} new file(s) processed into Data Vault`);
+            toast.success(`${ingestedCount} new file(s) processed into Data Vault`);
         } catch (err: any) {
             setIngestStatus('error');
             toast.error(err.message || 'Python engine error');
+        } finally {
+            ingestingRef.current = false;
         }
     };
 

@@ -131,3 +131,9 @@ Subida autorizada por el usuario. Commit de integración ffe55d7; remoto tenía 
 Revisión de escritorio mediante computer-use: se identificó PhD Nexus y se leyó árbol/captura de Map Analyzer/RGI2. UI muestra aviso de reiniciar motor Python para metadatos. Clic SPECTROview falló con 'foreground window did not report a process id'; recuperación no encontró una ventana Nexus única. No se ejecutó un recorrido visual del módulo ni se atribuye el aviso al nuevo código.
 
 Se continuó bloque constructor: removePeak permite borrar cualquier pico, renumera expresiones con referencias de varios dígitos, preserva restricciones y rechaza dependencias al pico eliminado sin mutar el original. Botón por pico y error contextual. Pruebas test-spectroview-model.mjs y test-spectroview-preview.mjs pasan; ESLint pasa. Próximos pendientes: cambio de perfil seguro, plantillas, selección gráfica/persistente y recorrido visual pendiente.
+
+## Asistente guiado 2026-11-04
+
+Solicitud de rediseño didáctico por pasos implementada. Ver GUIDED_WORKFLOW.md: Datos → Preparación → Modelo → Prueba → Mapa. Prepare independiente de picos, ayuda de métodos/modelos, revisión explícita y firmas de invalidación. Registro local de decisiones con receta; GuidedCreate guarda workflow opcional en manifiesto conservando compatibilidad con corridas previas. Opciones de pérdida/negativos/iteraciones/tolerancias pasan al ajuste, no preparación. No se modifica solver ni formato de bloques.
+
+7 pruebas API pasan (37.757 s) incluyendo comparación de fondo entre preparación/preview en todos los métodos expuestos y persistencia del historial. Usuario dijo 'yo lo checo': se detuvo la navegación de escritorio para dejarle la revisión visual. Última observación fue ventana Nexus en Sample Logbooks, no aceptación del asistente. Reiniciar motor para nueva ruta /prepare. Guía de uso actualizada.
