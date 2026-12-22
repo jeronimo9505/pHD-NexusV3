@@ -1694,7 +1694,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      list_group_directory: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          name: string
+          description: string | null
+          code: string
+          created_by: string | null
+          owner_name: string | null
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

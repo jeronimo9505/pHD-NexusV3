@@ -5,7 +5,7 @@ Handles Raman file ingestion, conversion to HDF5, and scientific processing.
 """
 
 import uvicorn
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import Depends, FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from pathlib import Path
@@ -22,11 +22,14 @@ import h5py
 import numpy as np
 from scipy.signal import savgol_filter
 from scipy.interpolate import interp1d
+from local_access import ALLOWED_ORIGINS, require_local_app
+from vault_assets import bounded, portable, root_path
 
 app = FastAPI(
     title="PhD Nexus Science Engine",
     description="Local scientific processing sidecar for Raman data",
-    version="0.1.0"
+    version="0.1.0",
+    dependencies=[Depends(require_local_app)],
 )
 from wip_api import router as wip_router
 app.include_router(wip_router)
@@ -35,14 +38,27 @@ app.include_router(vault_assets_router)
 from spectroview_integration.router import router as spectroview_router
 app.include_router(spectroview_router)
 
-# Essential CORS
+# Only the local application may call the engine; see local_access.py.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=sorted(ALLOWED_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def vault_path(vault_root: str, relative_path: str) -> Path:
+    """Resolve a client path inside the vault. Old absolute paths are reconnected by suffix."""
+    try:
+        root = root_path(vault_root)
+        candidate = Path(relative_path)
+        if candidate.is_absolute() and candidate.resolve().is_relative_to(root):
+            return bounded(root, candidate.resolve().relative_to(root).as_posix())
+        return portable(root, relative_path)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Data Vault folder not found")
+    except (OSError, TypeError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
 
 class IngestRequest(BaseModel):
@@ -396,7 +412,7 @@ def api_get_representative_spectrum(request: RepresentativeSpectrumRequest):
     all_y = []
     
     for rel_path in request.h5_relative_paths:
-        abs_path = vault_root / rel_path
+        abs_path = vault_path(request.vault_root, rel_path)
         if not abs_path.exists():
             continue
             
@@ -507,7 +523,7 @@ def get_vault_file(path: str, vault_root: str):
     Used to render images or read files in the frontend UI.
     """
     from fastapi.responses import FileResponse
-    abs_path = Path(vault_root) / path
+    abs_path = vault_path(vault_root, path)
     if not abs_path.exists() or not abs_path.is_file():
         raise HTTPException(status_code=404, detail="File not found in vault")
     return FileResponse(abs_path)
@@ -520,12 +536,12 @@ def list_vault_logbooks(vault_root: str):
     Returns a list of folders at the root of the vault. 
     Each folder usually represents a Logbook_ID or group.
     """
-    root_path = Path(vault_root)
-    if not root_path.exists() or not root_path.is_dir():
+    root_dir = Path(vault_root)
+    if not root_dir.exists() or not root_dir.is_dir():
         return {"success": False, "logbooks": []}
     
     logbooks = []
-    for item in root_path.iterdir():
+    for item in root_dir.iterdir():
         if item.is_dir() and not item.name.startswith(".") and not (item / '.phdnexus-witec.sqlite3').is_file():
             logbooks.append({
                 "id": item.name,
@@ -545,12 +561,12 @@ def list_vault_files(vault_root: str, group_id: str = None):
     If group_id is provided, it only searches inside that specific logbook folder.
     """
     import h5py
-    root_path = Path(vault_root)
+    root_dir = Path(vault_root)
     
     # Optimization: if group_id is provided, we only scan that subdirectory
-    search_path = root_path
+    search_path = root_dir
     if group_id:
-        target = root_path / group_id
+        target = vault_path(vault_root, group_id)
         if target.exists() and target.is_dir():
             search_path = target
 
@@ -560,7 +576,7 @@ def list_vault_files(vault_root: str, group_id: str = None):
     files = []
     # Recovery and staging files are not active scientific acquisitions.
     for p in search_path.rglob("*.h5"):
-        if any(part.startswith(".") for part in p.relative_to(root_path).parts):
+        if any(part.startswith(".") for part in p.relative_to(root_dir).parts):
             continue
         try:
             with h5py.File(p, "r") as f:
@@ -578,7 +594,7 @@ def list_vault_files(vault_root: str, group_id: str = None):
                 # If a group_id is provided, it means we already filtered the search_path to that folder.
                 # So any file found here belongs to this group/logbook.
                     
-                rel_path = p.relative_to(root_path).as_posix()
+                rel_path = p.relative_to(root_dir).as_posix()
                 
                 # Check dimensions
                 n_spectra = 1
@@ -628,7 +644,7 @@ def get_map_heatmap(request: HeatmapRequest):
     Returns the aggregated intensity (or peak intensity) for each spectrum to construct a heatmap.
     If a wavenumber range is provided, it integrates strictly within that range.
     """
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     print(f"DEBUG: Processing heatmap for {path}")
     if not path.exists():
         print(f"DEBUG: Heatmap file NOT found at {path}")
@@ -693,7 +709,7 @@ def get_map_spectrum(request: SpectrumRequest):
     """
     import h5py
     
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -732,7 +748,7 @@ def get_graphene_bands(request: GrapheneScriptRequest):
     import numpy as np
     from scipy.signal import savgol_filter
     
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
         
@@ -846,7 +862,7 @@ def get_graphene_analytics(request: GrapheneAnalyticsRequest):
     import h5py
     from scripts.graphene_analytics import generate_analytics_base64
     
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
         
@@ -902,7 +918,7 @@ def get_map_all_spectra(request: AllSpectraRequest):
     import h5py
     from pathlib import Path
     
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
         
@@ -980,8 +996,8 @@ def apply_pipeline_to_file(request: PipelineApplyRequest):
     from pipeline_engine import apply_pipeline
     import json
     
-    vault_root = Path(request.vault_root)
-    source_path = vault_root / request.h5_relative_path
+    vault_root = root_path(request.vault_root)
+    source_path = vault_path(request.vault_root, request.h5_relative_path)
     
     if not source_path.exists():
         raise HTTPException(status_code=404, detail="Source HDF5 file not found")
@@ -1090,7 +1106,7 @@ class DeleteMapRequest(BaseModel):
 @app.post("/api/map/delete")
 def delete_map_file(request: DeleteMapRequest):
     try:
-        path = Path(request.vault_root) / request.h5_relative_path
+        path = vault_path(request.vault_root, request.h5_relative_path)
         if not path.exists():
             return {"success": False, "message": "File not found on disk"}
             
@@ -1117,8 +1133,8 @@ def group_map_files(request: GroupRequest):
     if not request.h5_relative_paths:
         raise HTTPException(status_code=400, detail="No files selected for grouping")
         
-    vault_root = Path(request.vault_root)
-    first_path = vault_root / request.h5_relative_paths[0]
+    vault_root = root_path(request.vault_root)
+    first_path = vault_path(request.vault_root, request.h5_relative_paths[0])
     if not first_path.exists():
         raise HTTPException(status_code=404, detail=f"Base file not found: {request.h5_relative_paths[0]}")
         
@@ -1145,7 +1161,7 @@ def group_map_files(request: GroupRequest):
     all_spectra = []
     
     for rel_path in request.h5_relative_paths:
-        abs_path = vault_root / rel_path
+        abs_path = vault_path(request.vault_root, rel_path)
         if not abs_path.exists():
             continue
         try:
@@ -1189,7 +1205,9 @@ def group_map_files(request: GroupRequest):
     
     # 3. Build target filename
     if request.group_name:
-        clean_name = request.group_name.strip()
+        clean_name = Path(request.group_name.strip().replace("\\", "/")).name
+        if not clean_name or clean_name.startswith("."):
+            raise HTTPException(status_code=422, detail="Enter a valid group name")
         if not clean_name.lower().endswith(".h5"):
             clean_name += ".h5"
     else:
@@ -1279,7 +1297,7 @@ class RenameResponse(BaseModel):
 def rename_map_files(request: RenameRequest):
     # Compatibility adapter: use the same naming/staging implementation as both import paths.
     # Original files remain until the caller confirms a database save through rename-finish.
-    from vault_assets import rename_prepare,root_path,bounded
+    from vault_assets import rename_prepare
     metadata=dict(request.metadata)
     if not metadata.get('group_id') and request.h5_relative_paths:
         with h5py.File(bounded(root_path(request.vault_root),request.h5_relative_paths[0]),'r') as file:metadata['group_id']=str(file.attrs.get('group_id',''))
@@ -1334,7 +1352,7 @@ def deconvolution_fit_representative(request: DeconvolutionFitRequest):
     from scripts.deconvolution_engine import fit_spectrum
     from processor import get_representative_spectrum
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -1397,7 +1415,7 @@ def deconvolution_apply_to_map(request: DeconvolutionApplyRequest):
     """
     from scripts.deconvolution_engine import fit_map_batch
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -1487,7 +1505,7 @@ def deconvolution_preview_baseline(request: DeconvolutionPreviewBaselineRequest)
 @app.post("/api/deconvolution/save-config")
 def deconvolution_save_config(request: DeconvolutionFitRequest):
     import json
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
     try:
@@ -1508,7 +1526,7 @@ def deconvolution_save_config(request: DeconvolutionFitRequest):
 @app.post("/api/deconvolution/load-config")
 def deconvolution_load_config(request: dict):
     import json
-    path = Path(request.get("vault_root")) / request.get("h5_relative_path")
+    path = vault_path(request.get("vault_root"), request.get("h5_relative_path"))
     if not path.exists():
         return {"success": False, "message": "File not found"}
     try:
@@ -1556,7 +1574,7 @@ def fitting_fit_representative(request: FittingFitRequest):
     from scripts.fitting_engine import fit_spectrum
     from processor import get_representative_spectrum
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -1599,7 +1617,7 @@ class FittingPixelRequest(BaseModel):
 def fitting_fit_pixel(request: FittingPixelRequest):
     from scripts.fitting_engine import fit_spectrum
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -1638,7 +1656,7 @@ def fitting_fit_pixel(request: FittingPixelRequest):
 def fitting_apply_to_map(request: FittingApplyRequest):
     from scripts.fitting_engine import fit_map_batch
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -1674,7 +1692,7 @@ def fitting_preview_baseline(request: FittingPreviewBaselineRequest):
     from scripts.fitting_engine import apply_baseline
     from processor import get_representative_spectrum
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -1715,7 +1733,7 @@ def fitting_auto_detect(request: FittingAutoDetectRequest):
     from scripts.fitting_engine import apply_baseline
     from processor import get_representative_spectrum
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -1828,7 +1846,7 @@ def get_r6g_analysis_statistics(request: R6GAnalysisRequest):
 
     for f_info in request.files:
         rel_path = f_info.h5_relative_path
-        abs_path = vault_root / rel_path
+        abs_path = vault_path(request.vault_root, rel_path)
         
         if not abs_path.exists():
             folder = Path(rel_path).parent
@@ -1949,7 +1967,7 @@ def get_r6g_analysis_statistics(request: R6GAnalysisRequest):
 @app.post("/api/fitting/save-config")
 def fitting_save_config(request: FittingFitRequest):
     import json
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="File not found")
     try:
@@ -1971,7 +1989,7 @@ def fitting_save_config(request: FittingFitRequest):
 @app.post("/api/fitting/load-config")
 def fitting_load_config(request: dict):
     import json
-    path = Path(request.get("vault_root")) / request.get("h5_relative_path")
+    path = vault_path(request.get("vault_root"), request.get("h5_relative_path"))
     if not path.exists():
         return {"success": False, "message": "File not found"}
     try:
@@ -2049,8 +2067,8 @@ def rgi_save_results(request: RgiSaveRequest):
     import shutil
     import json
     
-    vault_root_path = Path(request.vault_root)
-    original_path = vault_root_path / request.h5_relative_path
+    vault_root_path = root_path(request.vault_root)
+    original_path = vault_path(request.vault_root, request.h5_relative_path)
     
     if not original_path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
@@ -2144,8 +2162,8 @@ def rgi_save_results(request: RgiSaveRequest):
 @app.post("/api/rgi/load-results")
 def rgi_load_results(request: RgiLoadRequest):
     import json
-    vault_root_path = Path(request.vault_root)
-    path = vault_root_path / request.h5_relative_path
+    vault_root_path = root_path(request.vault_root)
+    path = vault_path(request.vault_root, request.h5_relative_path)
     
     if not path.exists():
         return {"success": False, "message": "File not found"}
@@ -2171,8 +2189,8 @@ def rgi_load_results(request: RgiLoadRequest):
 def rgi_load_scientific_maps(request: RgiLoadRequest):
     import json
     import numpy as np
-    vault_root_path = Path(request.vault_root)
-    path = vault_root_path / request.h5_relative_path
+    vault_root_path = root_path(request.vault_root)
+    path = vault_path(request.vault_root, request.h5_relative_path)
     
     if not path.exists():
         return {"success": False, "message": "File not found"}
@@ -2232,7 +2250,7 @@ def rgi_load_scientific_maps(request: RgiLoadRequest):
 @app.post("/api/rgi/build-map-model")
 def rgi_build_map_model(request: RgiBuildModelRequest):
     from scripts.rgi_engine import RamanGlobalIntelligenceEngine
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
     
@@ -2262,7 +2280,7 @@ def rgi_build_map_model(request: RgiBuildModelRequest):
 def rgi_fit_representatives(request: RgiFitRepresentativesRequest):
     from scripts.rgi_engine import fit_spectrum
     
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
         
@@ -2314,7 +2332,7 @@ async def get_rgi_fit_progress():
 @app.post("/api/rgi/run-constrained-map-fit")
 def rgi_run_constrained_map_fit(request: RgiMapFitRequest):
     from scripts.rgi_engine import RamanGlobalIntelligenceEngine
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
         
@@ -2376,7 +2394,7 @@ def get_rgi_graphene_analytics(request: RgiAnalyticsRequest):
     import numpy as np
     from scripts.graphene_analytics import generate_rgi_analytics_base64
     
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
         
@@ -2538,8 +2556,8 @@ def _rgi2_file_details(vault_root_path: Path, target_path: Path) -> dict:
 def _prepare_rgi2_work_file(vault_root: str, h5_relative_path: str, save_suffix: Optional[str] = None) -> tuple[Path, str, dict]:
     import shutil
 
-    vault_root_path = Path(vault_root)
-    original_path = vault_root_path / h5_relative_path
+    vault_root_path = root_path(vault_root)
+    original_path = vault_path(vault_root, h5_relative_path)
     if not original_path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
 
@@ -2599,7 +2617,7 @@ def rgi2_build_map_model(request: Rgi2BuildModelRequest):
 def rgi2_fit_representatives(request: Rgi2FitRepresentativesRequest):
     from scripts.rgi2_engine import RamanGlobalIntelligence2Engine
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
     try:
@@ -2634,7 +2652,7 @@ async def get_rgi2_fit_progress():
 def rgi2_run_advanced_map_fit(request: Rgi2AdvancedMapFitRequest):
     from scripts.rgi2_engine import RamanGlobalIntelligence2Engine
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="HDF5 file not found")
     try:
@@ -2699,7 +2717,7 @@ def rgi2_save_results(request: Rgi2SaveRequest):
                 data=json.dumps(request.session_data),
                 dtype=str_dtype,
             )
-        file_details = _rgi2_file_details(Path(request.vault_root), path)
+        file_details = _rgi2_file_details(root_path(request.vault_root), path)
         return {
             "success": True,
             "message": "RGI2 results saved successfully",
@@ -2716,7 +2734,7 @@ def rgi2_save_results(request: Rgi2SaveRequest):
 def rgi2_load_results(request: RgiLoadRequest):
     import json
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         return {"success": False, "message": "File not found"}
     try:
@@ -2739,7 +2757,7 @@ def rgi2_load_results(request: RgiLoadRequest):
 def rgi2_load_scientific_maps(request: RgiLoadRequest):
     import json
 
-    path = Path(request.vault_root) / request.h5_relative_path
+    path = vault_path(request.vault_root, request.h5_relative_path)
     if not path.exists():
         return {"success": False, "message": "File not found"}
     try:

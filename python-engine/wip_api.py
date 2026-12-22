@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from uuid import UUID
 import sqlite3
 
-ALLOWED = {'http://localhost:3000','http://127.0.0.1:3000','tauri://localhost','http://tauri.localhost','https://tauri.localhost'}
+from local_access import ALLOWED_ORIGINS as ALLOWED
 
 def local_desktop(request: Request):
     if request.headers.get('origin') not in ALLOWED or request.url.hostname not in ('localhost','127.0.0.1','::1') or not request.client or request.client.host not in ('127.0.0.1','::1','testclient'):

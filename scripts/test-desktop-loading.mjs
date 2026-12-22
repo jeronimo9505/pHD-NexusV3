@@ -72,7 +72,7 @@ denied = true; await assert.rejects(snapshot()); assert.equal(started.length, 4)
 const directoryStarted = [], directoryReleases = [];
 const directory = getFunction('src/features/groups/actions.ts', 'getAllGroupsAction', {
     getUser: async () => user,
-    createClient: async () => ({ from(table) {
+    createClient: async () => ({ rpc(name) { return this.from(name); }, from(table) {
         const promise = new Promise(resolve => directoryReleases.push({ table, resolve }));
         const builder = { select() { return builder; }, order() { return builder; }, eq() { return builder; },
             then(resolve, reject) { directoryStarted.push(table); return promise.then(resolve, reject); } };
@@ -80,8 +80,8 @@ const directory = getFunction('src/features/groups/actions.ts', 'getAllGroupsAct
     } }),
 });
 const directoryResult = directory(); await flush();
-assert.deepEqual(directoryStarted, ['groups', 'group_members']);
-directoryReleases[0].resolve({ data: [{ id: 'g', profiles: { full_name: 'Owner' } }] });
+assert.deepEqual(directoryStarted, ['list_group_directory', 'group_members']);
+directoryReleases[0].resolve({ data: [{ id: 'g', owner_name: 'Owner' }] });
 directoryReleases[1].resolve({ data: [{ group_id: 'g', status: 'active' }] });
 assert.equal((await directoryResult).data[0].memberStatus, 'active');
 const failedDirectory = directory(); await flush();

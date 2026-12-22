@@ -231,15 +231,15 @@ def get_representative_spectrum(vault_root: str, h5_relative_paths: List[str]) -
     """
     if not h5_relative_paths:
         return []
+    from vault_assets import portable, root_path
 
     target_wn = None
     all_spectra = []
 
     for rel_path in h5_relative_paths:
-        abs_path = Path(vault_root) / rel_path
-        if not abs_path.exists(): continue
-        
         try:
+            abs_path = portable(root_path(vault_root), rel_path)
+            if not abs_path.exists(): continue
             with h5py.File(abs_path, 'r') as f:
                 if "spectrum" not in f: continue
                 

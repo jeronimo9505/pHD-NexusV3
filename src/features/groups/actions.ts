@@ -73,8 +73,10 @@ export async function joinGroupAction(formData: FormData) {
     const user = await getUser();
     if (!user) return { error: 'Unauthorized' };
 
-    // Find group
-    const { data: group } = await supabase.from('groups').select('id').eq('code', validation.data.code).single();
+    // Non-members cannot read group rows, so look the code up in the public directory.
+    const { data: directory, error: directoryError } = await supabase.rpc('list_group_directory');
+    if (directoryError) return { error: directoryError.message };
+    const group = directory.find(item => item.code === validation.data.code);
 
     if (!group) return { error: 'Group not found' };
 
@@ -453,11 +455,9 @@ export async function getAllGroupsAction() {
     const user = await getUser();
     if (!user) return { error: 'Unauthorized', data: [] };
 
-    // Fetch all groups with owner profile
-    const [{ data: groups, error }, { data: memberships, error: membershipError }] = await Promise.all([supabase
-        .from('groups')
-        .select('id, name, description, code, created_by, profiles!groups_created_by_fkey(full_name, email)')
-        .order('created_at', { ascending: false }),
+    // The directory exposes no settings, keys or emails to non-members.
+    const [{ data: groups, error }, { data: memberships, error: membershipError }] = await Promise.all([
+        supabase.rpc('list_group_directory'),
         supabase
         .from('group_members')
         .select('group_id, status')
@@ -468,13 +468,13 @@ export async function getAllGroupsAction() {
 
     const membershipMap = new Map(memberships?.map(m => [m.group_id, m.status]) ?? []);
 
-    const enriched = (groups ?? []).map((g: any) => ({
+    const enriched = (groups ?? []).map(g => ({
         id: g.id,
         name: g.name,
-        description: g.description,
+        description: g.description ?? undefined,
         code: g.code,
         created_by: g.created_by,
-        owner_name: g.profiles?.full_name || g.profiles?.email || 'Unknown',
+        owner_name: g.owner_name || 'Unknown',
         memberStatus: (membershipMap.get(g.id) ?? null) as 'active' | 'pending' | null,
     }));
 
