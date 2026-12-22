@@ -9,8 +9,9 @@ export async function GET(req: NextRequest) {
 
     if (!fileId) return new NextResponse('Missing file_id', { status: 400 });
     const supabase = await createClient();
+    // A JSON string is required: supabase-js turns arrays into Postgres array syntax.
     const { data: entry, error: entryError } = await (supabase as any).from('logbook_entries')
-        .select('id,group_id').contains('media_files', [{ telegram_file_id: fileId }]).limit(1).maybeSingle();
+        .select('id,group_id').contains('media_files', JSON.stringify([{ telegram_file_id: fileId }])).limit(1).maybeSingle();
     if (entryError || !entry) return new NextResponse('Media not found', { status: 404 });
     const { data: membership } = await supabase.from('group_members').select('id')
         .eq('group_id', entry.group_id).eq('user_id', user.id).eq('status', 'active').maybeSingle();

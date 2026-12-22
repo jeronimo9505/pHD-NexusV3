@@ -41,6 +41,6 @@ for(const kind of ['send','delete','image']) {
 }
 const noEntry=route('image',{entry:false});assert.equal((await noEntry.GET(request)).status,404);assert.equal(noEntry.calls.length,0);
 const image=route('image');const response=await image.GET(request);assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'private, no-store');
-assert.ok(image.filters.some(([table,key])=>table==='logbook_entries'&&key==='media_files'));
+assert.ok(image.filters.some(([table,key,value])=>table==='logbook_entries'&&key==='media_files'&&value==='[{"telegram_file_id":"photo"}]'));
 const deniedDeletion=route('delete',{deleted:false});assert.equal((await deniedDeletion.DELETE(request)).status,403);assert.equal(deniedDeletion.calls.length,0);
 console.log('PASS Telegram security: session/group access, media ownership, successful-deletion requirement, private caching, secret-free logs and redacted scan findings');
