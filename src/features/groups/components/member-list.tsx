@@ -5,10 +5,12 @@ import { GroupMember } from "../types";
 export async function MemberList({
     groupId,
     canManage,
+    canAppointManagers,
     ownerId
 }: {
     groupId: string;
     canManage: boolean;
+    canAppointManagers: boolean;
     ownerId: string | null;
 }) {
     const supabase = await createClient();
@@ -44,6 +46,7 @@ export async function MemberList({
                         member={member}
                         currentUserId={user?.id!}
                         canManage={canManage}
+                        canAppointManagers={canAppointManagers}
                         isOwner={member.role === 'owner' || member.user_id === ownerId}
                     />
                 ))}

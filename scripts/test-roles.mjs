@@ -41,29 +41,31 @@ const roles = ({ member, profile = { system_role: 'user', status: 'active' }, cr
     '@/lib/supabase/server': { getUser: async () => ({ id: 'me' }), createClient: async () => {
         const q = { from: () => q, select: () => q, eq: () => q, maybeSingle: async () => ({ data: member && { ...member, profiles: profile } }) }; return q; } },
 });
-assert.deepEqual(plain(await roles({ member: { role: 'supervisor' } }).getGroupAccess('g')), { role: 'supervisor', isOwner: false, isSysAdmin: false, canManage: true });
+assert.deepEqual(plain(await roles({ member: { role: 'supervisor' } }).getGroupAccess('g')), { role: 'supervisor', isOwner: false, isSysAdmin: false, canManage: true, canAppointManagers: false });
 assert.equal((await roles({ member: { role: 'student' } }).getGroupAccess('g')).canManage, false);
 assert.equal((await roles({ member: { role: 'student' }, createdBy: 'me' }).getGroupAccess('g')).canManage, true);
+for (const owner of [{ member: { role: 'owner' } }, { member: { role: 'student' }, createdBy: 'me' }, { member: { role: 'student' }, profile: { system_role: 'admin', status: 'active' } }])
+    assert.equal((await roles(owner).getGroupAccess('g')).canAppointManagers, true);
 const inactive = await roles({ member: { role: 'supervisor' }, createdBy: 'me', profile: { system_role: 'admin', status: 'inactive' } }).getGroupAccess('g');
-assert.deepEqual(plain(inactive), { role: null, isOwner: false, isSysAdmin: false, canManage: false }, 'inactive users lose every role');
+assert.deepEqual(plain(inactive), { role: null, isOwner: false, isSysAdmin: false, canManage: false, canAppointManagers: false }, 'inactive users lose every role');
 await roles({ member: { role: 'student' } }).requireModule('g', 'tasks');
 await assert.rejects(roles({ member: { role: 'student' } }).requireModule('g', 'samples'), /redirect:\/g\/tasks$/);
 await assert.rejects(roles({ member: { role: 'researcher' } }).requireModule('g', 'dashboard'), /noredirect/, 'no redirect loop without modules');
 await assert.rejects(roles({ member: null }).requireModule('g', 'tasks'), /noredirect/);
 
 // --- Actions: report rows the database did not change
-const actions = (file, { canManage = true, rows = [{ id: 'row' }], saved = {}, systemRole = 'admin' } = {}) => {
+const actions = (file, { canManage = true, canAppointManagers = true, rows = [{ id: 'row' }], saved = {}, systemRole = 'admin' } = {}) => {
     const writes = [];
     const client = { from(table) {
         const w = { table, filters: {} };
-        const q = { select: () => q, eq: (k, v) => { w.filters[k] = v; return q; }, single: async () => ({ data: saved }),
+        const q = { select: () => q, eq: (k, v) => { w.filters[k] = v; return q; }, single: async () => ({ data: saved }), maybeSingle: async () => ({ data: saved }),
             update: v => { w.update = v; writes.push(w); return q; }, delete: () => { w.delete = true; writes.push(w); return q; },
             insert: v => { w.insert = v; writes.push(w); return q; }, then: ok => ok({ data: rows, error: null }) };
         return q;
     } };
     const api = load(file, { zod: { z }, 'next/cache': { revalidatePath() {} }, 'next/navigation': { redirect() {} },
         '@/lib/auth/module-permissions': modules,
-        '@/lib/auth/roles': { getGroupAccess: async () => ({ canManage }), getSystemRole: async () => systemRole },
+        '@/lib/auth/roles': { getGroupAccess: async () => ({ canManage, canAppointManagers }), getSystemRole: async () => systemRole },
         '@/lib/supabase/server': { createClient: async () => client, getUser: async () => ({ id: 'me' }) } });
     return { ...api, writes };
 };
@@ -82,6 +84,14 @@ for (const result of [await run.updateMemberRoleAction(change('student')), await
 run = groups();
 assert.ok((await run.updateMemberRoleAction(change('owner'))).error && (await run.updateMemberRoleAction(change('admin'))).error);
 assert.ok((await run.updateMemberRoleAction(change('labmanager'))).success);
+for (const [current, next] of [['student', 'supervisor'], ['student', 'labmanager'], ['supervisor', 'student'], ['labmanager', 'researcher']]) {
+    const limited = groups({ canAppointManagers: false, saved: { role: current } });
+    assert.match((await limited.updateMemberRoleAction(change(next))).error, /owner/, `${current} to ${next}`);
+    if (current !== 'student') assert.match((await limited.removeMemberAction(change(next))).error, /owner/);
+    assert.equal(limited.writes.length, 0);
+}
+const limited = groups({ canAppointManagers: false, saved: { role: 'student' } });
+assert.ok((await limited.updateMemberRoleAction(change('researcher'))).success && (await limited.removeMemberAction(change('student'))).success);
 await run.approveJoinRequestAction('m', 'g'); assert.equal(run.writes.at(-1).filters.status, 'pending');
 await run.updateGroupAction(form({ groupId: 'g', name: 'Name', description: '' }));
 assert.ok(!('logbook_is_private' in run.writes.at(-1).update), 'privacy is left alone unless the form sends it');

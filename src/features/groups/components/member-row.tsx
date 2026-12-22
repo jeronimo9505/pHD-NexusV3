@@ -5,17 +5,19 @@ import { updateMemberRoleAction, removeMemberAction } from '../actions';
 import { toast } from 'sonner';
 import { useState } from 'react';
 import { Trash2, User } from 'lucide-react';
-import { GROUP_ROLES, roleLabel } from '@/lib/auth/module-permissions';
+import { GROUP_ROLES, isManagerRole, roleLabel } from '@/lib/auth/module-permissions';
 
 export function MemberRow({
     member,
     currentUserId,
     canManage,
+    canAppointManagers,
     isOwner
 }: {
     member: GroupMember & { profiles: any }; // Join type
     currentUserId: string;
     canManage: boolean;
+    canAppointManagers: boolean;
     isOwner: boolean;
 }) {
     const [loading, setLoading] = useState(false);
@@ -47,6 +49,8 @@ export function MemberRow({
     };
 
     const isMe = member.user_id === currentUserId;
+    const canEdit = canManage && !isMe && !isOwner && (canAppointManagers || !isManagerRole(member.role));
+    const assignableRoles = GROUP_ROLES.filter(role => canAppointManagers || !isManagerRole(role));
 
     return (
         <div className="flex items-center justify-between p-4 bg-white border-b last:border-0 hover:bg-slate-50 transition-colors">
@@ -70,7 +74,7 @@ export function MemberRow({
                 </div>
             </div>
 
-            {canManage && !isMe && !isOwner ? (
+            {canEdit ? (
                 <div className="flex items-center gap-2">
                     <select
                         disabled={loading}
@@ -78,7 +82,7 @@ export function MemberRow({
                         onChange={(e) => handleRoleChange(e.target.value)}
                         className="text-xs border rounded px-2 py-1 bg-white hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     >
-                        {GROUP_ROLES.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
+                        {assignableRoles.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
                     </select>
 
                     <button

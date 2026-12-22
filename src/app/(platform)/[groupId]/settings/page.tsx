@@ -18,7 +18,7 @@ export default async function GroupSettingsPage({
     const { groupId } = await params;
 
     // All members can access settings now
-    const [{ role, canManage }, supabase, user] = await Promise.all([getGroupAccess(groupId), createClient(), getUser()]);
+    const [{ role, canManage, canAppointManagers }, supabase, user] = await Promise.all([getGroupAccess(groupId), createClient(), getUser()]);
     if (!role) {
         redirect(`/dashboard`);
     }
@@ -131,7 +131,7 @@ export default async function GroupSettingsPage({
                         <Users size={18} className="text-indigo-600" />
                         <h2 className="text-lg font-semibold text-slate-900">Team Members</h2>
                     </div>
-                    <MemberList groupId={groupId} canManage={canManage} ownerId={group.created_by} />
+                    <MemberList groupId={groupId} canManage={canManage} canAppointManagers={canAppointManagers} ownerId={group.created_by} />
                 </section>
 
                 {/* Nexus AI Integration — Admin/Owner/SystemAdmin only */}

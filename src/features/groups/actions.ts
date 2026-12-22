@@ -5,16 +5,25 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { getGroupAccess, getSystemRole } from "@/lib/auth/roles";
-import { GROUP_ROLES, isValidPermissionList } from "@/lib/auth/module-permissions";
+import { GROUP_ROLES, isManagerRole, isValidPermissionList } from "@/lib/auth/module-permissions";
 import { Database, Json } from "@/types/supabase";
 
 interface ActionResult { error?: string; success?: boolean }
 
 const NOT_MANAGER: { error: string; success?: undefined; data?: undefined } = { error: 'You do not have permission to manage this group' };
 
+const NOT_OWNER = { error: 'Only the group owner can appoint, change or remove supervisors and lab managers' };
+
 async function requireManager(groupId: string) {
     const [access, user] = await Promise.all([getGroupAccess(groupId), getUser()]);
     return user && access.canManage ? access : null;
+}
+
+/** Supervisors and lab managers are changed only by the owner or a system administrator. */
+async function isProtectedManager(groupId: string, userId: string) {
+    const supabase = await createClient();
+    const { data } = await supabase.from('group_members').select('role').eq('group_id', groupId).eq('user_id', userId).maybeSingle();
+    return isManagerRole(data?.role);
 }
 
 /** An update blocked by the database returns no error and no rows, so the row is checked. */
@@ -171,7 +180,9 @@ export async function updateMemberRoleAction(formData: FormData): Promise<Action
     const validation = updateRoleSchema.safeParse(rawData);
     if (!validation.success) return { error: 'Validation failed' };
 
-    if (!await requireManager(validation.data.groupId)) return NOT_MANAGER;
+    const access = await requireManager(validation.data.groupId);
+    if (!access) return NOT_MANAGER;
+    if (!access.canAppointManagers && (isManagerRole(validation.data.role) || await isProtectedManager(validation.data.groupId, validation.data.userId))) return NOT_OWNER;
 
     const { data, error } = await supabase.from('group_members')
         .update({ role: validation.data.role })
@@ -193,7 +204,9 @@ export async function removeMemberAction(formData: FormData): Promise<ActionResu
 
     if (!groupId || !userId) return { error: 'Missing data' };
 
-    if (!await requireManager(groupId)) return NOT_MANAGER;
+    const access = await requireManager(groupId);
+    if (!access) return NOT_MANAGER;
+    if (!access.canAppointManagers && await isProtectedManager(groupId, userId)) return NOT_OWNER;
 
     const { data, error } = await supabase.from('group_members')
         .delete()

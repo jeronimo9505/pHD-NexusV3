@@ -17,6 +17,8 @@ export interface GroupAccess {
     isSysAdmin: boolean;
     /** May change settings and members. The database applies the same rule. */
     canManage: boolean;
+    /** May appoint, change or remove supervisors and lab managers. The database applies the same rule. */
+    canAppointManagers: boolean;
 }
 
 // Deduplicated per (groupId, userId) pair within a single request.
@@ -75,7 +77,7 @@ export async function getGroupAccess(groupId: string): Promise<GroupAccess> {
     const [role, systemRole, isCreator] = await Promise.all([getGroupRole(groupId), getSystemRole(), isGroupOwner(groupId)]);
     const isSysAdmin = systemRole === 'admin';
     const isOwner = isCreator || role === 'owner';
-    return { role, isOwner, isSysAdmin, canManage: isOwner || isSysAdmin || isManagerRole(role) };
+    return { role, isOwner, isSysAdmin, canManage: isOwner || isSysAdmin || isManagerRole(role), canAppointManagers: isOwner || isSysAdmin };
 }
 
 /**
