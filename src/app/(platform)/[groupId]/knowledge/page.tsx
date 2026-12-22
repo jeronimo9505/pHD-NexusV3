@@ -1,4 +1,4 @@
-
+import { requireModule } from '@/lib/auth/roles';
 import { createClient } from "@/lib/supabase/server";
 import { getKnowledgeItemsAction, type KnowledgeItem } from "@/features/knowledge/actions";
 import { KnowledgeExplorer } from "@/features/knowledge/components/knowledge-explorer";
@@ -18,6 +18,7 @@ function toResourceType(v: string | null | undefined): KnowledgeItem['resource_t
 
 export default async function KnowledgePage({ params }: PageProps) {
     const { groupId } = await params;
+    await requireModule(groupId, 'knowledge');
 
     // Use explicit generics / typed variables to avoid TS2589
     // (type instantiation excessively deep on complex Supabase return types)

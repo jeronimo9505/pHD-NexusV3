@@ -8,7 +8,6 @@ import {
     updateUserSystemRoleAction,
     updateUserStatusAction,
     deleteGroupAction,
-    deleteUserAction,
     updateGroupModulesByAdminAction,
 } from '../actions';
 import { approveJoinRequestAction, rejectJoinRequestAction } from '@/features/groups/actions';
@@ -42,7 +41,7 @@ interface Stats {
     totalTasks: number;
 }
 
-export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
+export function AdminPanel({ initialData, currentUserId }: { initialData: AdminSnapshot; currentUserId: string }) {
     const refreshing = useRef(false);
     const [tab, setTab] = useState<Tab>('users');
     const [users, setUsers] = useState<any[]>(initialData.users);
@@ -90,24 +89,12 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
         }
     };
 
-    const handleDeleteUser = async (userId: string, name: string) => {
-        if (!confirm(`¿Eliminar al usuario "${name}"? Esta acción no se puede deshacer.`)) return;
-        setActionLoadingId(`del-user-${userId}`);
-        const res = await deleteUserAction(userId);
-        if (res.error) toast.error(res.error);
-        else {
-            toast.success('Usuario eliminado');
-            setUsers(prev => prev.filter(u => u.id !== userId));
-        }
-        setActionLoadingId(null);
-    };
-
     const handleDeleteGroup = async (groupId: string, groupName: string) => {
-        if (!confirm(`¿Eliminar el grupo "${groupName}"? Se eliminarán todos sus datos.`)) return;
+        if (!confirm(`Delete the group "${groupName}"? All its data will be deleted and cannot be recovered.`)) return;
         const res = await deleteGroupAction(groupId);
         if (res.error) toast.error(res.error);
         else {
-            toast.success('Grupo eliminado');
+            toast.success('Group deleted');
             setGroups(prev => prev.filter(g => g.id !== groupId));
         }
     };
@@ -117,7 +104,7 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
         const res = await approveJoinRequestAction(memberId, groupId);
         if (res.error) toast.error(res.error);
         else {
-            toast.success('Solicitud aprobada');
+            toast.success('Request approved');
             setNotifications(prev => prev.filter(n => n.id !== memberId));
         }
         setActionLoadingId(null);
@@ -128,7 +115,7 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
         const res = await rejectJoinRequestAction(memberId, groupId);
         if (res.error) toast.error(res.error);
         else {
-            toast.success('Solicitud rechazada');
+            toast.success('Request rejected');
             setNotifications(prev => prev.filter(n => n.id !== memberId));
         }
         setActionLoadingId(null);
@@ -253,12 +240,11 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                             <th className="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider">System Role</th>
                                             <th className="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider">Status</th>
                                             <th className="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider">Joined</th>
-                                            <th className="px-5 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider w-16">Del</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
                                         {filteredUsers.map((user) => {
-                                            const isDeleting = actionLoadingId === `del-user-${user.id}`;
+                                            const isMe = user.id === currentUserId;
                                             return (
                                                 <tr key={user.id} className="hover:bg-slate-50/50 transition-colors">
                                                     <td className="px-5 py-3.5">
@@ -273,6 +259,8 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                                     <td className="px-5 py-3.5">
                                                         <select
                                                             value={user.system_role}
+                                                            disabled={isMe}
+                                                            title={isMe ? 'Another administrator must change your own access' : undefined}
                                                             onChange={(e) => handleRoleChange(user.id, e.target.value as 'admin' | 'user')}
                                                             className={cn(
                                                                 'text-xs font-medium px-3 py-1.5 rounded-lg border-0 cursor-pointer focus:ring-2 focus:ring-blue-200',
@@ -288,6 +276,8 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                                     <td className="px-5 py-3.5">
                                                         <select
                                                             value={user.status}
+                                                            disabled={isMe}
+                                                            title={isMe ? 'Another administrator must change your own access' : 'Inactive users cannot open any group'}
                                                             onChange={(e) => handleStatusChange(user.id, e.target.value as any)}
                                                             className={cn(
                                                                 'text-xs font-medium px-3 py-1.5 rounded-lg border-0 cursor-pointer focus:ring-2 focus:ring-blue-200',
@@ -301,16 +291,6 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                                     </td>
                                                     <td className="px-5 py-3.5 text-xs text-slate-400">
                                                         {new Date(user.created_at).toLocaleDateString()}
-                                                    </td>
-                                                    <td className="px-5 py-3.5">
-                                                        <button
-                                                            onClick={() => handleDeleteUser(user.id, user.full_name || user.email)}
-                                                            disabled={!!actionLoadingId}
-                                                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-40"
-                                                            title="Delete user"
-                                                        >
-                                                            {isDeleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                                                        </button>
                                                     </td>
                                                 </tr>
                                             );
@@ -372,7 +352,7 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                                                 setTab('permissions');
                                                             }}
                                                             className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                                                            title="Configurar módulos por rol"
+                                                            title="Configure modules by role"
                                                         >
                                                             <SlidersHorizontal size={14} />
                                                         </button>
@@ -403,17 +383,17 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                         <div>
                                             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                                                 <SlidersHorizontal size={20} className="text-blue-600" />
-                                                Control de Módulos y Pestañas por Rol
+                                                Module Visibility by Role
                                             </h2>
                                             <p className="text-xs text-slate-500 mt-1">
-                                                Define qué apartados ve cada tipo de usuario (Estudiantes, Investigadores, Supervisores, Lab Managers) para cada grupo.
+                                                Choose which modules each role can open in each group.
                                             </p>
                                         </div>
 
                                         {/* Group selector */}
                                         {groups.length > 0 && (
                                             <div className="flex items-center gap-2 min-w-[280px]">
-                                                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">Grupo:</label>
+                                                <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider whitespace-nowrap">Group:</label>
                                                 <select
                                                     value={selectedGroupId}
                                                     onChange={(e) => setSelectedGroupId(e.target.value)}
@@ -449,7 +429,7 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                         })()
                                     ) : (
                                         <div className="text-center py-12 text-slate-400 text-sm">
-                                            No hay grupos registrados en el sistema.
+                                            There are no groups yet.
                                         </div>
                                     )}
                                 </div>
@@ -482,12 +462,12 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                         {tab === 'notifications' && (
                             <div>
                                 <p className="text-sm text-slate-500 mb-5">
-                                    Todas las solicitudes de ingreso pendientes en todos los grupos del sistema.
+                                    Pending join requests of every group.
                                 </p>
                                 {notifications.length === 0 ? (
                                     <div className="flex flex-col items-center justify-center py-16 text-slate-400">
                                         <Bell size={36} className="mb-3 opacity-30" />
-                                        <p className="text-sm">No hay solicitudes pendientes.</p>
+                                        <p className="text-sm">No pending requests.</p>
                                     </div>
                                 ) : (
                                     <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
@@ -506,7 +486,7 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                                             <div>
                                                                 <p className="text-sm font-semibold text-slate-900">{userName}</p>
                                                                 <p className="text-xs text-slate-400">
-                                                                    Solicita unirse a <span className="font-medium text-indigo-600">{groupName}</span>
+                                                                    Asks to join <span className="font-medium text-indigo-600">{groupName}</span>
                                                                     {' · '}{new Date(n.created_at).toLocaleDateString()}
                                                                 </p>
                                                             </div>
@@ -517,14 +497,14 @@ export function AdminPanel({ initialData }: { initialData: AdminSnapshot }) {
                                                                 disabled={!!actionLoadingId}
                                                                 className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-medium rounded-lg border border-emerald-200 transition-colors disabled:opacity-50"
                                                             >
-                                                                {isApproving ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Aprobar
+                                                                {isApproving ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} Approve
                                                             </button>
                                                             <button
                                                                 onClick={() => handleReject(n.id, n.group_id)}
                                                                 disabled={!!actionLoadingId}
                                                                 className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-medium rounded-lg border border-red-200 transition-colors disabled:opacity-50"
                                                             >
-                                                                {isRejecting ? <Loader2 size={11} className="animate-spin" /> : <X size={11} />} Rechazar
+                                                                {isRejecting ? <Loader2 size={11} className="animate-spin" /> : <X size={11} />} Reject
                                                             </button>
                                                         </div>
                                                     </div>

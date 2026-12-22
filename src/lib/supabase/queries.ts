@@ -7,7 +7,7 @@ export const getCurrentProfile = cache(async () => {
     if (!user) return null;
     const supabase = await createClient();
     const { data, error } = await supabase.from('profiles')
-        .select('full_name, system_role, default_group_id').eq('id', user.id).single();
+        .select('full_name, system_role, status, default_group_id').eq('id', user.id).single();
     if (error) throw new Error('Could not load your profile');
     return data;
 });
@@ -15,7 +15,7 @@ export const getCurrentProfile = cache(async () => {
 export const getGroupSummary = cache(async (groupId: string) => {
     const supabase = await createClient();
     const { data, error } = await supabase.from('groups')
-        .select('id, name, drive_settings, created_by').eq('id', groupId).single();
+        .select('id, name, drive_settings, created_by, visible_modules').eq('id', groupId).single();
     if (error) throw new Error('Could not load group settings');
     return data;
 });

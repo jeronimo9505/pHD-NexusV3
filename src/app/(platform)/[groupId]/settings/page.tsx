@@ -1,5 +1,5 @@
 import { createClient, getUser } from "@/lib/supabase/server";
-import { getGroupRole, isGroupAdmin, getSystemRole } from "@/lib/auth/roles";
+import { getGroupAccess } from "@/lib/auth/roles";
 import { redirect } from "next/navigation";
 import { EditGroupForm } from "@/features/groups/components/edit-group-form";
 import { MemberList } from "@/features/groups/components/member-list";
@@ -18,7 +18,7 @@ export default async function GroupSettingsPage({
     const { groupId } = await params;
 
     // All members can access settings now
-    const [role, systemRole, supabase, user] = await Promise.all([getGroupRole(groupId), getSystemRole(), createClient(), getUser()]);
+    const [{ role, canManage }, supabase, user] = await Promise.all([getGroupAccess(groupId), createClient(), getUser()]);
     if (!role) {
         redirect(`/dashboard`);
     }
@@ -26,13 +26,10 @@ export default async function GroupSettingsPage({
     const { data: group } = await supabase.from('groups').select('*').eq('id', groupId).single();
     if (!group) return <div>Group not found</div>;
 
-    // Check admin-level permissions
-    const isOwner = group.created_by === user?.id;
-    const canManage = isGroupAdmin(role) || isOwner;
-    const isSysAdmin = systemRole === 'admin';
-
+    const isCreator = group.created_by === user?.id;
     const driveSettings = group.drive_settings as { clientId?: string; apiKey?: string; folderId?: string } | undefined;
-    const aiSettings = group.ai_settings as { geminiApiKey?: string } | undefined;
+    // The key itself is never sent to the browser.
+    const aiSettings = group.ai_settings as { geminiApiKey?: string; model?: string } | null;
 
     // Fetch pending join requests (only for managers)
     const pendingMembers = canManage ? await (async () => {
@@ -68,7 +65,10 @@ export default async function GroupSettingsPage({
                             <h2 className="text-lg font-semibold text-slate-900">General Information</h2>
                         </div>
                         <div className="bg-white p-6 rounded-xl border border-slate-200">
-                            <EditGroupForm group={group} />
+                            <EditGroupForm
+                                group={{ id: group.id, name: group.name, description: group.description, logbook_is_private: group.logbook_is_private ?? false }}
+                                canChangePrivacy={isCreator}
+                            />
                         </div>
                     </section>
                 )}
@@ -117,8 +117,8 @@ export default async function GroupSettingsPage({
                         <div className="flex items-center gap-2">
                             <SlidersHorizontal size={18} className="text-blue-600" />
                             <div>
-                                <h2 className="text-lg font-semibold text-slate-900">Visibilidad de Módulos por Rol</h2>
-                                <p className="text-xs text-slate-500">Define qué apartados y herramientas ve cada rol en este grupo.</p>
+                                <h2 className="text-lg font-semibold text-slate-900">Module Visibility by Role</h2>
+                                <p className="text-xs text-slate-500">Choose which modules each role can open in this group.</p>
                             </div>
                         </div>
                         <div className="bg-white p-6 rounded-xl border border-slate-200">
@@ -131,17 +131,17 @@ export default async function GroupSettingsPage({
                         <Users size={18} className="text-indigo-600" />
                         <h2 className="text-lg font-semibold text-slate-900">Team Members</h2>
                     </div>
-                    <MemberList groupId={groupId} currentUserRole={canManage ? role : 'student'} />
+                    <MemberList groupId={groupId} canManage={canManage} ownerId={group.created_by} />
                 </section>
 
                 {/* Nexus AI Integration — Admin/Owner/SystemAdmin only */}
-                {(canManage || isSysAdmin) && (
+                {canManage && (
                     <section className="space-y-4">
                         <div className="flex items-center gap-2">
                             <Sparkles size={18} className="text-indigo-600" />
                             <h2 className="text-lg font-semibold text-slate-900">Nexus AI Integration</h2>
                         </div>
-                        <AISettingsForm groupId={groupId} initialSettings={aiSettings} />
+                        <AISettingsForm groupId={groupId} hasApiKey={!!aiSettings?.geminiApiKey} model={aiSettings?.model} />
                     </section>
                 )}
 
@@ -150,13 +150,13 @@ export default async function GroupSettingsPage({
                     <div className="flex items-center gap-2">
                         <HardDrive size={18} className="text-amber-600" />
                         <h2 className="text-lg font-semibold text-slate-900">
-                            {(canManage || isSysAdmin) ? 'Google Drive Integration' : 'Local Desktop Settings'}
+                            {canManage ? 'Google Drive Integration' : 'Local Desktop Settings'}
                         </h2>
                     </div>
                     <DriveSettingsForm
                         groupId={groupId}
-                        canManageCloud={canManage || isSysAdmin}
-                        initialSettings={(canManage || isSysAdmin) ? driveSettings : undefined}
+                        canManageCloud={canManage}
+                        initialSettings={canManage ? driveSettings : undefined}
                     />
                 </section>
             </div>

@@ -48,7 +48,7 @@ export default async function GroupLayout(props: GroupLayoutProps) {
 
     // The membership query already returns the current group's public metadata.
     const isOwner = membershipsData.data?.some(m => m.groups?.id === groupId && m.groups.created_by === userId) ?? false;
-    const systemRole = profile?.system_role === 'admin' ? 'admin' : 'user';
+    const systemRole = profile?.system_role === 'admin' && profile.status !== 'inactive' ? 'admin' : 'user';
     const userName = profile?.full_name || null;
     const userEmail = user?.email || null;
 

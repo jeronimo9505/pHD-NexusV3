@@ -1,5 +1,3 @@
-import { GroupRole } from "./roles";
-
 export interface NavModule {
     id: string;
     label: string;
@@ -12,87 +10,93 @@ export const ALL_MODULES: NavModule[] = [
     {
         id: 'dashboard',
         label: 'Dashboard',
-        description: 'Visión general del grupo, notas, reuniones y métricas',
+        description: 'Group overview, notes, meetings and metrics',
     },
     {
         id: 'logbook',
         label: 'Logbook',
-        description: 'Cuaderno de laboratorio personal y notas rápidas',
+        description: 'Lab notebook and quick notes',
     },
     {
         id: 'drive-reports',
         label: 'Drive Reports',
-        description: 'Informes semanales sincronizados con Google Drive',
+        description: 'Weekly reports synced with Google Drive',
     },
     {
         id: 'samples',
         label: 'Samples',
-        description: 'Gestión y árbol genealógico de muestras de laboratorio',
+        description: 'Lab samples and their lineage',
     },
     {
         id: 'tasks',
         label: 'Tasks',
-        description: 'Tablero Kanban de tareas y seguimiento de objetivos',
+        description: 'Kanban board for tasks and goals',
     },
     {
         id: 'calendar',
         label: 'Calendar',
-        description: 'Calendario de eventos, reuniones y fechas de entrega',
+        description: 'Events, meetings and due dates',
     },
     {
         id: 'google-drive',
         label: 'Google Drive',
-        description: 'Explorador y almacenamiento compartido en Google Drive',
+        description: 'Shared Google Drive files',
     },
     {
         id: 'knowledge',
         label: 'Knowledge Base',
-        description: 'Base de conocimiento, documentación y protocolos',
+        description: 'Documentation and protocols',
     },
     {
         id: 'settings',
         label: 'Settings',
-        description: 'Configuración del grupo, miembros e integraciones',
+        description: 'Group, members and integrations',
         alwaysVisibleToManagers: true,
     },
     {
         id: 'map-analyzer',
         label: 'Map Analyzer',
-        description: 'Análisis de mapas espectrales y procesamiento científico',
+        description: 'Spectral map analysis and processing',
         desktopOnly: true,
     },
 ];
+
+/** Roles that manage settings and members. Keep in step with private.managed_group_ids() in the database. */
+export function isManagerRole(role: string | null | undefined): boolean {
+    return role === 'supervisor' || role === 'labmanager' || role === 'owner';
+}
+
+export function roleLabel(role: string): string {
+    return ROLE_LABELS[role as ConfigurableGroupRole]?.name ?? (role === 'owner' ? 'Owner' : role);
+}
 
 export const GROUP_ROLES = ['student', 'researcher', 'supervisor', 'labmanager'] as const;
 export type ConfigurableGroupRole = typeof GROUP_ROLES[number];
 
 export const ROLE_LABELS: Record<ConfigurableGroupRole, { name: string; description: string; badgeClass: string }> = {
     student: {
-        name: 'Estudiante (Student)',
-        description: 'Miembros en formación o tesistas',
+        name: 'Student',
+        description: 'Members in training or writing a thesis',
         badgeClass: 'bg-emerald-100 text-emerald-700 border-emerald-200',
     },
     researcher: {
-        name: 'Investigador (Researcher)',
-        description: 'Investigadores y científicos del laboratorio',
+        name: 'Researcher',
+        description: 'Lab researchers and scientists',
         badgeClass: 'bg-blue-100 text-blue-700 border-blue-200',
     },
     supervisor: {
         name: 'Supervisor',
-        description: 'Directores de proyecto y coordinadores',
+        description: 'Project leads and coordinators',
         badgeClass: 'bg-violet-100 text-violet-700 border-violet-200',
     },
     labmanager: {
         name: 'Lab Manager',
-        description: 'Gestores técnicos y administradores de laboratorio',
+        description: 'Technical and lab managers',
         badgeClass: 'bg-amber-100 text-amber-700 border-amber-200',
     },
 };
 
-/**
- * Matriz por defecto de módulos visibles según el rol del miembro.
- * Se aplica automáticamente si el grupo no tiene una configuración personalizada en la base de datos.
- */
+/** Modules shown to each role until a group saves its own configuration. */
 export const DEFAULT_ROLE_PERMISSIONS: Record<ConfigurableGroupRole, string[]> = {
     student: [
         'dashboard',
@@ -102,7 +106,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<ConfigurableGroupRole, string[]> =
         'tasks',
         'calendar',
         'knowledge',
-        'map-analyzer', // Disponible en app desktop para todos los roles
+        'map-analyzer',
     ],
     researcher: [
         'dashboard',
@@ -141,92 +145,41 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<ConfigurableGroupRole, string[]> =
     ],
 };
 
-/**
- * Convierte la matriz { student: [...], researcher: [...] } en un array plano de strings para la BD:
- * ['student:dashboard', 'student:logbook', ...]
- */
+/** Modules that cannot be switched off for a role. */
+export function isModuleLocked(role: ConfigurableGroupRole, moduleId: string): boolean {
+    return moduleId === 'map-analyzer' || (moduleId === 'settings' && isManagerRole(role));
+}
+
+/** Flattens the matrix for the database: ['student:dashboard', 'student:logbook', ...] */
 export function serializePermissions(matrix: Record<ConfigurableGroupRole, string[]>): string[] {
-    const result: string[] = [];
-    for (const role of GROUP_ROLES) {
-        const modules = matrix[role] || [];
-        for (const mod of modules) {
-            result.push(`${role}:${mod}`);
-        }
-    }
-    return result;
+    return GROUP_ROLES.flatMap(role => (matrix[role] || []).map(moduleId => `${role}:${moduleId}`));
 }
 
-/**
- * Parsea el array visible_modules almacenado en la BD a la estructura por rol.
- * Si es null o vacío, retorna los valores por defecto recomendados.
- */
+/** Accepts only entries that name a known role and module. */
+export function isValidPermissionList(value: unknown): value is string[] {
+    return Array.isArray(value) && value.length > 0 && value.every(entry => {
+        const [role, moduleId, extra] = String(entry).split(':');
+        return extra === undefined && (GROUP_ROLES as readonly string[]).includes(role) && ALL_MODULES.some(module => module.id === moduleId);
+    });
+}
+
+/** Reads groups.visible_modules. A missing or empty list means the default matrix. */
 export function parsePermissions(visibleModules?: string[] | null): Record<ConfigurableGroupRole, string[]> {
-    if (!visibleModules || !Array.isArray(visibleModules) || visibleModules.length === 0) {
-        return JSON.parse(JSON.stringify(DEFAULT_ROLE_PERMISSIONS));
+    const saved = Array.isArray(visibleModules) ? visibleModules : [];
+    const perRole = saved.some(entry => entry.includes(':'));
+    const matrix = {} as Record<ConfigurableGroupRole, string[]>;
+    for (const role of GROUP_ROLES) {
+        const enabled = perRole
+            ? saved.filter(entry => entry.startsWith(`${role}:`)).map(entry => entry.slice(role.length + 1))
+            // Older groups saved one list for every role; it narrows the defaults.
+            : DEFAULT_ROLE_PERMISSIONS[role].filter(moduleId => !saved.length || saved.includes(moduleId));
+        const locked = ALL_MODULES.map(module => module.id).filter(moduleId => isModuleLocked(role, moduleId));
+        matrix[role] = [...new Set([...enabled, ...locked])];
     }
-
-    const hasRolePrefixes = visibleModules.some(item => item.includes(':'));
-
-    if (hasRolePrefixes) {
-        const matrix: Record<ConfigurableGroupRole, string[]> = {
-            student: [],
-            researcher: [],
-            supervisor: [],
-            labmanager: [],
-        };
-
-        for (const entry of visibleModules) {
-            const [role, moduleId] = entry.split(':');
-            if (role && moduleId && (GROUP_ROLES as readonly string[]).includes(role)) {
-                const confRole = role as ConfigurableGroupRole;
-                if (!matrix[confRole].includes(moduleId)) {
-                    matrix[confRole].push(moduleId);
-                }
-            }
-        }
-
-        // Asegurar que Settings siempre esté para supervisores y labmanagers
-        if (!matrix.supervisor.includes('settings')) matrix.supervisor.push('settings');
-        if (!matrix.labmanager.includes('settings')) matrix.labmanager.push('settings');
-
-        // Asegurar que map-analyzer esté presente para todos en desktop
-        for (const role of GROUP_ROLES) {
-            if (!matrix[role].includes('map-analyzer')) {
-                matrix[role].push('map-analyzer');
-            }
-        }
-
-        return matrix;
-    } else {
-        // Formato legado plano (ej: ['samples', 'map-analyzer'])
-        // Si el admin guardó una lista plana de módulos permitidos en el grupo,
-        // la combinamos con los permisos por defecto de cada rol.
-        const matrix: Record<ConfigurableGroupRole, string[]> = {
-            student: [],
-            researcher: [],
-            supervisor: [],
-            labmanager: [],
-        };
-
-        for (const role of GROUP_ROLES) {
-            const defaults = DEFAULT_ROLE_PERMISSIONS[role];
-            matrix[role] = defaults.filter(m => visibleModules.includes(m));
-            // Asegurar map-analyzer en desktop
-            if (!matrix[role].includes('map-analyzer')) {
-                matrix[role].push('map-analyzer');
-            }
-        }
-
-        if (!matrix.supervisor.includes('settings')) matrix.supervisor.push('settings');
-        if (!matrix.labmanager.includes('settings')) matrix.labmanager.push('settings');
-
-        return matrix;
-    }
+    return matrix;
 }
 
-/**
- * Comprueba si un módulo específico debe mostrarse a un usuario.
- */
+/** Whether a user sees a module. */
 export function isModuleAllowed({
     moduleId,
     role,
@@ -236,44 +189,17 @@ export function isModuleAllowed({
     visibleModules,
 }: {
     moduleId: string;
-    role: GroupRole | string | null | undefined;
+    role: string | null | undefined;
     isOwner?: boolean;
     isSysAdmin?: boolean;
     isDesktopClient?: boolean;
     visibleModules?: string[] | null;
 }): boolean {
-    const isManager = isOwner || role === 'supervisor' || role === 'labmanager' || role === 'owner';
+    // Needs the local engine, so it is never shown on the web and is open to every role on desktop.
+    if (moduleId === 'map-analyzer') return isDesktopClient;
+    // The owner is not a configurable role and must not fall back to the student modules.
+    if (isSysAdmin || isOwner || role === 'owner') return true;
 
-    // 1. Módulos exclusivos de Desktop (ej: map-analyzer)
-    if (moduleId === 'map-analyzer') {
-        // En web, NUNCA se muestra porque no existe el runtime local de python/archivos
-        if (!isDesktopClient) {
-            return false;
-        }
-        // En desktop, el usuario solicitó explícitamente:
-        // "ademàs de que hay módulos que solo estàn disponibles para desktop, esto dejar que todo los roles puedan ver."
-        return true;
-    }
-
-    // 2. Administradores de sistema ven todo en web
-    if (isSysAdmin) {
-        return true;
-    }
-
-    // 3. Settings siempre es visible para gestores del grupo para evitar bloqueos
-    if (moduleId === 'settings' && isManager) {
-        return true;
-    }
-
-    // 4. Obtener matriz de permisos (personalizada o por defecto)
-    const permissionsMatrix = parsePermissions(visibleModules);
-    const effectiveRole = ((role || 'student').toLowerCase()) as ConfigurableGroupRole;
-
-    const allowedForRole = permissionsMatrix[effectiveRole] || permissionsMatrix.student;
-
-    if (isManager && !allowedForRole) {
-        return true;
-    }
-
-    return allowedForRole ? allowedForRole.includes(moduleId) : false;
+    const matrix = parsePermissions(visibleModules);
+    return (matrix[role as ConfigurableGroupRole] ?? matrix.student).includes(moduleId);
 }

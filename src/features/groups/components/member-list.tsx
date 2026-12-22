@@ -4,10 +4,12 @@ import { GroupMember } from "../types";
 
 export async function MemberList({
     groupId,
-    currentUserRole
+    canManage,
+    ownerId
 }: {
     groupId: string;
-    currentUserRole: string;
+    canManage: boolean;
+    ownerId: string | null;
 }) {
     const supabase = await createClient();
     const user = await getUser();
@@ -26,9 +28,8 @@ export async function MemberList({
         .eq('group_id', groupId)
         .order('role', { ascending: false }); // simple ordering
 
+    if (error) return <div className="p-4 text-red-600">Members could not be loaded. Reload the page to try again.</div>;
     if (!members) return <div className="p-4 text-slate-500">No members found.</div>;
-
-    const canManage = ['supervisor', 'labmanager', 'owner'].includes(currentUserRole);
 
     return (
         <div className="bg-white rounded-lg border overflow-hidden">
@@ -43,6 +44,7 @@ export async function MemberList({
                         member={member}
                         currentUserId={user?.id!}
                         canManage={canManage}
+                        isOwner={member.role === 'owner' || member.user_id === ownerId}
                     />
                 ))}
             </div>

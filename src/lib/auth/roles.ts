@@ -2,14 +2,21 @@ import { createClient, getUser } from "@/lib/supabase/server";
 import { Database } from "@/types/supabase";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { cache } from "react";
+import { redirect } from "next/navigation";
 import { getCurrentProfile, getGroupSummary } from '@/lib/supabase/queries';
+import { ALL_MODULES, isManagerRole, isModuleAllowed } from './module-permissions';
 
 export type GroupRole = Database['public']['Tables']['group_members']['Row']['role'];
 export type SystemRole = 'admin' | 'user';
 
-interface PermissionCheck {
-    action: 'create' | 'read' | 'update' | 'delete';
-    resource: 'report' | 'task' | 'group' | 'settings';
+export interface GroupAccess {
+    /** Null when the user is not an active member. */
+    role: GroupRole | null;
+    /** Created the group, or was given the owner role. */
+    isOwner: boolean;
+    isSysAdmin: boolean;
+    /** May change settings and members. The database applies the same rule. */
+    canManage: boolean;
 }
 
 // Deduplicated per (groupId, userId) pair within a single request.
@@ -19,12 +26,13 @@ const fetchGroupRole = cache(async (groupId: string, userId: string): Promise<Gr
     const supabase = await createClient();
     const { data: member } = await supabase
         .from('group_members')
-        .select('role')
+        .select('role, profiles(status)')
         .eq('group_id', groupId)
         .eq('user_id', userId)
         .eq('status', 'active')
-        .single();
-    return member?.role || null;
+        .maybeSingle();
+    if (!member || member.profiles?.status === 'inactive') return null;
+    return member.role;
 });
 
 /**
@@ -41,30 +49,11 @@ export async function getGroupRole(groupId: string, supabase?: SupabaseClient, u
     return fetchGroupRole(groupId, uid);
 }
 
-/**
- * Fetches the current user's system-level role (admin | user).
- * Accepts optional supabase client and userId to avoid redundant auth calls.
- */
-export async function getSystemRole(supabase?: SupabaseClient, userId?: string): Promise<SystemRole | null> {
-    if (!userId) {
-        const role = (await getCurrentProfile())?.system_role;
-        return role === 'admin' || role === 'user' ? role : null;
-    }
-    const sb = supabase || await createClient();
-    let uid = userId;
-    if (!uid) {
-        const user = await getUser();
-        if (!user) return null;
-        uid = user.id;
-    }
-
-    const { data: profile } = await sb
-        .from('profiles')
-        .select('system_role')
-        .eq('id', uid)
-        .single();
-
-    return (profile?.system_role as SystemRole) || null;
+/** The current user's system-level role. Deactivated users have none. */
+export async function getSystemRole(): Promise<SystemRole | null> {
+    const profile = await getCurrentProfile();
+    if (!profile || profile.status === 'inactive') return null;
+    return profile.system_role === 'admin' || profile.system_role === 'user' ? profile.system_role : null;
 }
 
 /**
@@ -72,39 +61,35 @@ export async function getSystemRole(supabase?: SupabaseClient, userId?: string):
  */
 export async function isGroupOwner(groupId: string): Promise<boolean> {
     try {
-        const user = await getUser();
-        if (!user) return false;
-
-        const group = await getGroupSummary(groupId);
-        if (!group) return false;
-
-        return group.created_by === user.id;
+        const [user, systemRole] = await Promise.all([getUser(), getSystemRole()]);
+        if (!user || !systemRole) return false;
+        return (await getGroupSummary(groupId)).created_by === user.id;
     } catch (e) {
         console.error("[isGroupOwner] Unexpected error:", e);
         return false;
     }
 }
 
-/**
- * Returns true if the group role has admin-level permissions in the group.
- */
-export function isGroupAdmin(role: GroupRole | null): boolean {
-    return role === 'supervisor' || role === 'labmanager';
+/** Everything a page or action needs to decide what the current user may do in a group. */
+export async function getGroupAccess(groupId: string): Promise<GroupAccess> {
+    const [role, systemRole, isCreator] = await Promise.all([getGroupRole(groupId), getSystemRole(), isGroupOwner(groupId)]);
+    const isSysAdmin = systemRole === 'admin';
+    const isOwner = isCreator || role === 'owner';
+    return { role, isOwner, isSysAdmin, canManage: isOwner || isSysAdmin || isManagerRole(role) };
 }
 
-export function can(role: GroupRole, action: PermissionCheck['action'], resource: PermissionCheck['resource']): boolean {
-    if (isGroupAdmin(role)) return true;
-
-    switch (resource) {
-        case 'report':
-            return true; // Everyone can CRUD their own reports (RLS handles ownership)
-        case 'task':
-            return true;
-        case 'group':
-            return false; // Only admins can manage group settings
-        case 'settings':
-            return false;
-        default:
-            return false;
+/**
+ * Opens a module page only for roles that have it enabled in the group settings.
+ * This controls navigation; access to the data itself depends on RLS.
+ */
+export async function requireModule(groupId: string, moduleId: string): Promise<GroupAccess> {
+    const access = await getGroupAccess(groupId);
+    if (!access.role) redirect('/dashboard?noredirect=true');
+    const { visible_modules: visibleModules } = await getGroupSummary(groupId);
+    const allowed = (id: string) => isModuleAllowed({ ...access, moduleId: id, visibleModules });
+    if (!allowed(moduleId)) {
+        const fallback = ALL_MODULES.find(module => allowed(module.id));
+        redirect(fallback ? `/${groupId}/${fallback.id}` : '/dashboard?noredirect=true');
     }
+    return access;
 }

@@ -2,7 +2,7 @@ import { createClient, getUser } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import LogbookView from "@/features/logbook/components/LogbookView";
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { getGroupRole } from '@/lib/auth/roles';
+import { getGroupRole, requireModule } from '@/lib/auth/roles';
 
 interface PageProps {
     params: Promise<{ groupId: string }>;
@@ -15,6 +15,7 @@ export const metadata = {
 
 export default async function LogbookPage({ params }: PageProps) {
     const { groupId } = await params;
+    await requireModule(groupId, 'logbook');
     const [user, role] = await Promise.all([getUser(), getGroupRole(groupId)]);
     if (!user) redirect('/login');
     if (!role) redirect('/dashboard');

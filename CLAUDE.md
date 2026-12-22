@@ -66,7 +66,8 @@ Both run the same `src/` code against the same Supabase project (`rufjebyqbdpdgn
 - Routes under `src/app/(platform)/[groupId]/` are thin server pages that fetch in parallel and render components from `src/features/<module>/`. Each feature owns its `actions.ts` (server actions), `components/` and types.
 - Everything is scoped to a group. `src/proxy.ts` (Next 16's middleware) handles the session; `[groupId]/layout.tsx` requires an active membership. Authorization ultimately depends on Supabase RLS, so new tables and RPCs need policies that check `group_members.status = 'active'`.
 - On the server, use `createClient`/`getUser` from `src/lib/supabase/server.ts` and the helpers in `queries.ts` and `auth/roles.ts`. They are wrapped in React `cache()` to deduplicate per request; do not share this data across requests.
-- Module visibility per role is defined in `src/lib/auth/module-permissions.ts`.
+- Roles: a manager is `supervisor`, `labmanager`, `owner`, the group creator or a system admin. Use `getGroupAccess()` (`src/lib/auth/roles.ts`) instead of comparing role names; the database applies the same rule through `private.active_group_ids()` and `private.managed_group_ids()` (`db/changes/roles_permissions.sql`), which new policies should use. Test: `node scripts/test-roles.mjs`.
+- Module visibility per role is defined in `src/lib/auth/module-permissions.ts` and enforced by `requireModule()` in each page. It controls navigation, not data access.
 - Sample create/update/delete do not use server actions from the UI: client helper (`mutate-samples.ts`, `update-sample.ts`) → `/api/samples/*` → `features/samples/server/*` → Supabase. Create and delete call the `*_safe` RPCs, with a client-generated `requestId` for idempotent creation. Results are only reported as successful once confirmed by the returned ids.
 
 ### Data Vault invariants

@@ -5,8 +5,8 @@ import {
     ALL_MODULES,
     GROUP_ROLES,
     ROLE_LABELS,
-    DEFAULT_ROLE_PERMISSIONS,
     ConfigurableGroupRole,
+    isModuleLocked,
     parsePermissions,
     serializePermissions,
 } from '@/lib/auth/module-permissions';
@@ -64,10 +64,7 @@ export function RoleModulesConfig({
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
     const togglePermission = (role: ConfigurableGroupRole, moduleId: string) => {
-        // Settings is locked for managers so they don't lock themselves out
-        if (moduleId === 'settings' && (role === 'supervisor' || role === 'labmanager')) {
-            return;
-        }
+        if (isModuleLocked(role, moduleId)) return;
 
         setPermissions(prev => {
             const roleMods = prev[role] || [];
@@ -85,17 +82,17 @@ export function RoleModulesConfig({
     };
 
     const handleResetDefaults = () => {
-        if (!confirm('¿Deseas restablecer la matriz de permisos a los valores recomendados por defecto?')) return;
-        setPermissions(JSON.parse(JSON.stringify(DEFAULT_ROLE_PERMISSIONS)));
+        if (!confirm('Reset every role to the recommended modules?')) return;
+        setPermissions(parsePermissions(null));
         setHasUnsavedChanges(true);
-        toast.info('Se han restaurado los permisos recomendados. Haz clic en Guardar para aplicar.');
+        toast.info('Recommended modules restored. Save to apply them.');
     };
 
     const handleSelectAllForRole = (role: ConfigurableGroupRole, selectAll: boolean) => {
         setPermissions(prev => {
             const nextMods = selectAll
                 ? ALL_MODULES.map(m => m.id)
-                : (role === 'supervisor' || role === 'labmanager' ? ['settings'] : []);
+                : ALL_MODULES.map(m => m.id).filter(moduleId => isModuleLocked(role, moduleId));
 
             return {
                 ...prev,
@@ -116,11 +113,11 @@ export function RoleModulesConfig({
             if (res.error) {
                 toast.error(res.error);
             } else {
-                toast.success('Permisos de módulos actualizados correctamente');
+                toast.success('Module visibility saved');
                 setHasUnsavedChanges(false);
             }
         } catch (e: any) {
-            toast.error(e?.message || 'Error al guardar los permisos');
+            toast.error(e?.message || 'Module visibility could not be saved');
         } finally {
             setIsSaving(false);
         }
@@ -133,7 +130,7 @@ export function RoleModulesConfig({
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                     <HelpCircle size={15} className="text-blue-500 flex-shrink-0" />
                     <span>
-                        Marca las casillas de los módulos que deseas que cada rol pueda ver en la barra lateral.
+                        Select the modules each role can open. This does not change who can read or edit the data.
                     </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -142,10 +139,10 @@ export function RoleModulesConfig({
                         onClick={handleResetDefaults}
                         disabled={isSaving}
                         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors"
-                        title="Restablecer a valores recomendados"
+                        title="Reset to recommended modules"
                     >
                         <RotateCcw size={13} />
-                        Restablecer recomendados
+                        Reset to recommended
                     </button>
                     <button
                         type="button"
@@ -161,12 +158,12 @@ export function RoleModulesConfig({
                         {isSaving ? (
                             <>
                                 <Loader2 size={13} className="animate-spin" />
-                                Guardando...
+                                Saving...
                             </>
                         ) : (
                             <>
                                 <Save size={13} />
-                                {hasUnsavedChanges ? 'Guardar Cambios' : 'Sin Cambios'}
+                                {hasUnsavedChanges ? 'Save Changes' : 'No Changes'}
                             </>
                         )}
                     </button>
@@ -179,7 +176,7 @@ export function RoleModulesConfig({
                     <thead>
                         <tr className="bg-slate-50/80 border-b border-slate-200">
                             <th className="py-3.5 px-4 font-semibold text-slate-700 min-w-[240px]">
-                                Módulo / Apartado
+                                Module
                             </th>
                             {GROUP_ROLES.map(role => {
                                 const roleMeta = ROLE_LABELS[role];
@@ -191,14 +188,14 @@ export function RoleModulesConfig({
                                                 {roleMeta.name}
                                             </span>
                                             <div className="flex items-center gap-1 text-[11px] text-slate-400 font-normal">
-                                                <span>{enabledCount}/{ALL_MODULES.length} activos</span>
+                                                <span>{enabledCount}/{ALL_MODULES.length} enabled</span>
                                                 <span>•</span>
                                                 <button
                                                     type="button"
                                                     onClick={() => handleSelectAllForRole(role, enabledCount < ALL_MODULES.length)}
                                                     className="text-blue-600 hover:underline"
                                                 >
-                                                    {enabledCount < ALL_MODULES.length ? 'Todos' : 'Ninguno'}
+                                                    {enabledCount < ALL_MODULES.length ? 'All' : 'None'}
                                                 </button>
                                             </div>
                                         </div>
@@ -225,7 +222,7 @@ export function RoleModulesConfig({
                                                         {module.label}
                                                     </span>
                                                     {module.desktopOnly && (
-                                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded text-[10px] font-medium" title="Disponible en app de escritorio para todos los roles">
+                                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-purple-50 text-purple-700 border border-purple-200 rounded text-[10px] font-medium" title="Available to every role in the desktop app">
                                                             <Laptop size={11} />
                                                             Desktop
                                                         </span>
@@ -241,7 +238,8 @@ export function RoleModulesConfig({
                                     {/* Role Checkboxes / Toggles */}
                                     {GROUP_ROLES.map(role => {
                                         const isEnabled = (permissions[role] || []).includes(module.id);
-                                        const isLocked = module.id === 'settings' && (role === 'supervisor' || role === 'labmanager');
+                                        const isLocked = isModuleLocked(role, module.id);
+                                        const roleMeta = ROLE_LABELS[role];
 
                                         return (
                                             <td key={role} className="py-3.5 px-3 text-center align-middle">
@@ -259,10 +257,10 @@ export function RoleModulesConfig({
                                                         )}
                                                         title={
                                                             isLocked
-                                                                ? 'Settings siempre visible para administradores del grupo'
+                                                                ? module.id === 'settings' ? 'Managers always keep Settings' : 'Available to every role in the desktop app'
                                                                 : isEnabled
-                                                                    ? `Desactivar ${module.label} para ${role}`
-                                                                    : `Activar ${module.label} para ${role}`
+                                                                    ? `Hide ${module.label} from ${roleMeta.name}`
+                                                                    : `Show ${module.label} to ${roleMeta.name}`
                                                         }
                                                     >
                                                         {isLocked ? (
@@ -287,13 +285,13 @@ export function RoleModulesConfig({
                 <div className="flex items-start gap-2">
                     <Laptop size={14} className="text-purple-600 flex-shrink-0 mt-0.5" />
                     <div>
-                        <strong className="text-slate-700">Módulos de Escritorio (Desktop):</strong> Map Analyzer está diseñado para ejecutarse localmente con Python. En la versión Desktop (Tauri) está disponible para todos los roles que tengan la casilla marcada; en navegadores web se oculta automáticamente.
+                        <strong className="text-slate-700">Desktop modules:</strong> Map Analyzer needs the local engine. Every role can open it in the desktop app, and it is hidden on the web.
                     </div>
                 </div>
                 <div className="flex items-start gap-2">
                     <Lock size={14} className="text-slate-600 flex-shrink-0 mt-0.5" />
                     <div>
-                        <strong className="text-slate-700">Gestores del Grupo:</strong> Los Supervisores y Lab Managers tienen acceso garantizado a la pestaña de Settings para evitar bloqueos accidentales. Los Administradores del Sistema tienen acceso global a todos los módulos.
+                        <strong className="text-slate-700">Managers:</strong> Supervisors and Lab Managers always keep Settings. The group owner and system administrators see every module.
                     </div>
                 </div>
             </div>

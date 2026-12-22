@@ -1,4 +1,4 @@
-
+import { requireModule } from '@/lib/auth/roles';
 import { createClient } from "@/lib/supabase/server";
 import { getTasksAction } from "@/features/tasks/actions";
 import { CheckSquare } from "lucide-react";
@@ -13,6 +13,7 @@ interface PageProps {
 
 export default async function TasksPage({ params }: PageProps) {
     const { groupId } = await params;
+    await requireModule(groupId, 'tasks');
     const cookieStore = await cookies();
     const collapsedCookie = cookieStore.get(`kanban-col-state-${groupId}`);
     const initialCollapsedState: Record<string, boolean> = collapsedCookie ? JSON.parse(collapsedCookie.value) : {};

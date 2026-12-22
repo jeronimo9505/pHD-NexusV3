@@ -3,7 +3,7 @@ import { SamplesTableLoading } from "@/features/samples/components/samples-loadi
 import { getSamplesAction, getFieldsConfigAction, getNomenclaturesAction, getLogbooksAction } from "@/features/samples/actions";
 import { SampleGrid } from "@/features/samples/components/sample-grid";
 import { LogbookSwitcher } from "@/features/samples/components/logbook-switcher";
-import { getGroupRole } from "@/lib/auth/roles";
+import { getGroupRole, requireModule } from "@/lib/auth/roles";
 import { redirect } from "next/navigation";
 import { Logbook } from "@/features/samples/types";
 import { getGroupSummary } from '@/lib/supabase/queries';
@@ -15,6 +15,7 @@ interface SamplesPageProps {
 
 export default async function SamplesPage(props: SamplesPageProps) {
     const { groupId } = await props.params;
+    await requireModule(groupId, 'samples');
     const searchParams = await props.searchParams;
 
 

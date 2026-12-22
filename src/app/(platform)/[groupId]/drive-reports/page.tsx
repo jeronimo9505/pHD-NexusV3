@@ -1,3 +1,4 @@
+import { requireModule } from '@/lib/auth/roles';
 import { createClient, getUser } from "@/lib/supabase/server";
 import { getGroupSummary } from '@/lib/supabase/queries';
 import { ReportList } from "@/features/drive-reports/components/report-list";
@@ -11,6 +12,7 @@ export default async function DriveReportsPage({
     params: Promise<{ groupId: string }>;
 }) {
     const { groupId } = await params;
+    await requireModule(groupId, 'drive-reports');
     const supabase = await createClient();
 
     // Fetch current user

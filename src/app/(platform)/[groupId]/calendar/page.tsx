@@ -1,3 +1,4 @@
+import { requireModule } from '@/lib/auth/roles';
 import { createClient } from "@/lib/supabase/server";
 import { CalendarView } from "@/features/calendar/components/calendar-view";
 import { getGroupSummary } from '@/lib/supabase/queries';
@@ -8,6 +9,7 @@ export default async function CalendarPage({
     params: Promise<{ groupId: string }>;
 }) {
     const { groupId } = await params;
+    await requireModule(groupId, 'calendar');
     const supabase = await createClient();
 
     const [group, { data: tasks }] = await Promise.all([

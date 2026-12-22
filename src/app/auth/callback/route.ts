@@ -10,7 +10,10 @@ export async function GET(request: NextRequest) {
     const origin = host ? `${protocol}://${host}` : new URL(request.url).origin;
 
     const code = searchParams.get("code");
-    const next = searchParams.get("next") ?? "/dashboard";
+    // Only paths of this site: "//host", "@host" or "/\\host" would leave it.
+    const requested = searchParams.get("next") ?? "/dashboard";
+    const next = requested.startsWith("/") && URL.canParse(requested, origin) && new URL(requested, origin).origin === new URL(origin).origin
+        ? requested : "/dashboard";
     const isPopup = searchParams.get("popup") === "1";
 
     if (code) {

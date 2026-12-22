@@ -1,3 +1,4 @@
+import { requireModule } from '@/lib/auth/roles';
 import { Suspense } from 'react';
 import {
     DashboardHeader, DashboardReviews, DashboardMeetings,
@@ -6,6 +7,7 @@ import {
 
 export default async function GroupDashboardPage({ params }: { params: Promise<{ groupId: string }> }) {
     const { groupId } = await params;
+    await requireModule(groupId, 'dashboard');
     return <div className="space-y-6 animate-in fade-in-50 p-6">
         <Suspense fallback={<div className="h-16 animate-pulse rounded-xl bg-slate-100" />}>
             <DashboardHeader groupId={groupId} />

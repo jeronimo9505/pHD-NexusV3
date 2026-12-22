@@ -7,13 +7,11 @@ import { Key, Save, Shield, HelpCircle, Loader2, Sparkles } from 'lucide-react';
 
 interface AISettingsFormProps {
     groupId: string;
-    initialSettings?: {
-        geminiApiKey?: string;
-        model?: string;
-    };
+    hasApiKey: boolean;
+    model?: string;
 }
 
-export function AISettingsForm({ groupId, initialSettings }: AISettingsFormProps) {
+export function AISettingsForm({ groupId, hasApiKey, model }: AISettingsFormProps) {
     const [isLoading, setIsLoading] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
 
@@ -21,7 +19,8 @@ export function AISettingsForm({ groupId, initialSettings }: AISettingsFormProps
         e.preventDefault();
         setIsLoading(true);
 
-        const formData = new FormData(e.currentTarget);
+        const form = e.currentTarget;
+        const formData = new FormData(form);
         formData.append('groupId', groupId);
 
         try {
@@ -29,6 +28,7 @@ export function AISettingsForm({ groupId, initialSettings }: AISettingsFormProps
             if (result?.error) {
                 toast.error(result.error);
             } else {
+                form.reset();
                 toast.success('AI Settings saved successfully');
             }
         } catch (error) {
@@ -59,11 +59,11 @@ export function AISettingsForm({ groupId, initialSettings }: AISettingsFormProps
                             <Key className="w-4 h-4 text-slate-400" /> Google Gemini API Key
                         </label>
                         <input
-                            required
+                            required={!hasApiKey}
                             type="password"
+                            autoComplete="off"
                             name="geminiApiKey"
-                            defaultValue={initialSettings?.geminiApiKey}
-                            placeholder="AIzaSyD..."
+                            placeholder={hasApiKey ? 'A key is saved. Leave empty to keep it.' : 'AIzaSyD...'}
                             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent font-mono text-sm"
                         />
                         <p className="text-xs text-slate-400 mt-1">
@@ -77,7 +77,7 @@ export function AISettingsForm({ groupId, initialSettings }: AISettingsFormProps
                         </label>
                         <input
                             name="model" required list="gemini-model-options"
-                            defaultValue={initialSettings?.model || ''}
+                            defaultValue={model || ''}
                             placeholder="Model ID available for your API key"
                             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                         />

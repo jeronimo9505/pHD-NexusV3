@@ -20,7 +20,7 @@ export default async function DashboardRoot({ searchParams }: PageProps) {
     // Fetch profile (system_role + default_group_id)
     const profile = await getCurrentProfile();
 
-    const isSysAdmin = profile?.system_role === 'admin';
+    const isSysAdmin = profile?.system_role === 'admin' && profile.status !== 'inactive';
     const defaultGroupId = (profile as any)?.default_group_id ?? null;
 
     // Login dispatch needs only the default membership, not the full group
@@ -43,6 +43,7 @@ export default async function DashboardRoot({ searchParams }: PageProps) {
             defaultGroupId={defaultGroupId}
             userEmail={user.email ?? ''}
             isSysAdmin={isSysAdmin}
+            isInactive={profile?.status === 'inactive'}
         />
     );
 }

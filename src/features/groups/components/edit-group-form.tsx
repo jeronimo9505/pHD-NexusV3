@@ -5,9 +5,11 @@ import { toast } from 'sonner';
 import { useState } from 'react';
 
 export function EditGroupForm({
-    group
+    group,
+    canChangePrivacy,
 }: {
-    group: { id: string; name: string; description: string | null; logbook_is_private?: boolean }
+    group: { id: string; name: string; description: string | null; logbook_is_private?: boolean };
+    canChangePrivacy: boolean;
 }) {
     const [loading, setLoading] = useState(false);
     const [isPrivate, setIsPrivate] = useState(group.logbook_is_private || false);
@@ -17,7 +19,7 @@ export function EditGroupForm({
         setLoading(true);
         const formData = new FormData(e.currentTarget);
         formData.append('groupId', group.id); 
-        formData.set('logbook_is_private', isPrivate.toString());
+        if (canChangePrivacy) formData.set('logbook_is_private', isPrivate.toString());
 
         const res = await updateGroupAction(formData);
 
@@ -55,6 +57,7 @@ export function EditGroupForm({
                     type="checkbox"
                     id="logbook_is_private"
                     checked={isPrivate}
+                    disabled={!canChangePrivacy}
                     onChange={(e) => setIsPrivate(e.target.checked)}
                     className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
                 />
@@ -63,7 +66,7 @@ export function EditGroupForm({
                         Private Logbook
                     </label>
                     <p className="text-xs text-slate-500">
-                        Only the group creator will be able to see the Logbook entries.
+                        Only the group creator will be able to see the Logbook entries.{!canChangePrivacy && ' Only the creator can change this.'}
                     </p>
                 </div>
             </div>

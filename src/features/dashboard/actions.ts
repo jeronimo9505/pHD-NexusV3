@@ -23,9 +23,10 @@ export async function createGroupNoteAction(groupId: string, content: string) {
 
 export async function deleteGroupNoteAction(noteId: string, groupId: string) {
     const supabase = await createClient();
-    const { error } = await supabase.from('group_notes').delete().eq('id', noteId);
+    const { data, error } = await supabase.from('group_notes').delete().eq('id', noteId).select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This note could not be deleted' };
     revalidatePath(`/${groupId}/dashboard`);
     return { success: true };
 }

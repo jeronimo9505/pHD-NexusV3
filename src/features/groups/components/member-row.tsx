@@ -4,24 +4,21 @@ import { GroupMember } from '../types';
 import { updateMemberRoleAction, removeMemberAction } from '../actions';
 import { toast } from 'sonner';
 import { useState } from 'react';
-import { MoreVertical, Shield, ShieldAlert, Trash2, User } from 'lucide-react';
-import { cn } from '@/lib/utils'; // Assuming you have utils
-// Basic Dropdown/Menu implementation using headles UI or simple state if no library
-
+import { Trash2, User } from 'lucide-react';
+import { GROUP_ROLES, roleLabel } from '@/lib/auth/module-permissions';
 
 export function MemberRow({
     member,
     currentUserId,
-    canManage
+    canManage,
+    isOwner
 }: {
     member: GroupMember & { profiles: any }; // Join type
     currentUserId: string;
     canManage: boolean;
+    isOwner: boolean;
 }) {
     const [loading, setLoading] = useState(false);
-
-    // Simple state for role change optimistically? 
-    // For now standard server action
 
     const handleRoleChange = async (newRole: string) => {
         setLoading(true);
@@ -67,13 +64,13 @@ export function MemberRow({
                         {isMe && <span className="text-xs ml-2 bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">You</span>}
                     </p>
                     <p className="text-xs text-slate-500 capitalize flex items-center gap-1">
-                        {member.role === 'labmanager' ? 'Lab Manager' : member.role}
+                        {isOwner ? 'Owner' : roleLabel(member.role)}
                         {member.status === 'pending' && <span className="text-yellow-600">(Pending)</span>}
                     </p>
                 </div>
             </div>
 
-            {canManage && !isMe ? (
+            {canManage && !isMe && !isOwner ? (
                 <div className="flex items-center gap-2">
                     <select
                         disabled={loading}
@@ -81,10 +78,7 @@ export function MemberRow({
                         onChange={(e) => handleRoleChange(e.target.value)}
                         className="text-xs border rounded px-2 py-1 bg-white hover:border-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
                     >
-                        <option value="student">Student</option>
-                        <option value="researcher">Researcher</option>
-                        <option value="labmanager">Lab Manager</option>
-                        <option value="supervisor">Supervisor</option>
+                        {GROUP_ROLES.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
                     </select>
 
                     <button
@@ -98,7 +92,7 @@ export function MemberRow({
                 </div>
             ) : (
                 <span className="text-xs text-slate-400 px-3 py-1 bg-slate-100 rounded-full capitalize">
-                    {member.role === 'labmanager' ? 'Lab Manager' : member.role}
+                    {isOwner ? 'Owner' : roleLabel(member.role)}
                 </span>
             )}
         </div>

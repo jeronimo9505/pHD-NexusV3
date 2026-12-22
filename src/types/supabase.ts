@@ -565,6 +565,7 @@ export type Database = {
           description: string | null
           drive_settings: Json | null
           id: string
+          logbook_is_private: boolean | null
           kanban_columns: Json | null
           name: string
           visible_modules: string[] | null
@@ -577,6 +578,7 @@ export type Database = {
           description?: string | null
           drive_settings?: Json | null
           id?: string
+          logbook_is_private?: boolean | null
           kanban_columns?: Json | null
           name: string
           visible_modules?: string[] | null
@@ -589,6 +591,7 @@ export type Database = {
           description?: string | null
           drive_settings?: Json | null
           id?: string
+          logbook_is_private?: boolean | null
           kanban_columns?: Json | null
           name?: string
           visible_modules?: string[] | null

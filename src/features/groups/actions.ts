@@ -4,7 +4,28 @@ import { createClient, getUser } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { redirect } from "next/navigation";
-import { isGroupAdmin, isGroupOwner, getGroupRole, getSystemRole } from "@/lib/auth/roles";
+import { getGroupAccess, getSystemRole } from "@/lib/auth/roles";
+import { GROUP_ROLES, isValidPermissionList } from "@/lib/auth/module-permissions";
+import { Database, Json } from "@/types/supabase";
+
+interface ActionResult { error?: string; success?: boolean }
+
+const NOT_MANAGER: { error: string; success?: undefined; data?: undefined } = { error: 'You do not have permission to manage this group' };
+
+async function requireManager(groupId: string) {
+    const [access, user] = await Promise.all([getGroupAccess(groupId), getUser()]);
+    return user && access.canManage ? access : null;
+}
+
+/** An update blocked by the database returns no error and no rows, so the row is checked. */
+async function updateGroup(groupId: string, values: Database['public']['Tables']['groups']['Update']): Promise<ActionResult> {
+    const supabase = await createClient();
+    const { data, error } = await supabase.from('groups').update(values).eq('id', groupId).select('id');
+    if (error) return { error: error.message };
+    if (!data.length) return NOT_MANAGER;
+    revalidatePath(`/${groupId}`, 'layout');
+    return { success: true };
+}
 
 // Schemas
 const createGroupSchema = z.object({
@@ -31,9 +52,9 @@ export async function createGroupAction(formData: FormData) {
 
     const user = await getUser();
     if (!user) return { error: 'Unauthorized' };
+    if (await getSystemRole() !== 'admin') return { error: 'Only system administrators can create groups' };
 
-    // Generate a random code (simple implementation for now)
-    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const code = crypto.randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase();
 
     const { data: group, error } = await supabase.from('groups').insert({
         name: validation.data.name,
@@ -47,16 +68,16 @@ export async function createGroupAction(formData: FormData) {
         return { error: error.message };
     }
 
-    // Auto-add creator as owner/admin
     const { error: memberError } = await supabase.from('group_members').insert({
         group_id: group.id,
         user_id: user.id,
-        role: 'supervisor', // Default for creator
+        role: 'owner',
         status: 'active'
     });
 
     if (memberError) {
-        // Cleanup if member creation fails (optional but good practice)
+        // Do not leave a group without members behind.
+        await supabase.from('groups').delete().eq('id', group.id);
         return { error: 'Failed to add owner to group' };
     }
 
@@ -111,8 +132,7 @@ const updateGroupSchema = z.object({
     logbook_is_private: z.boolean().optional(),
 });
 
-export async function updateGroupAction(formData: FormData) {
-    const supabase = await createClient();
+export async function updateGroupAction(formData: FormData): Promise<ActionResult> {
     const rawData = {
         groupId: formData.get('groupId'),
         name: formData.get('name'),
@@ -123,42 +143,24 @@ export async function updateGroupAction(formData: FormData) {
     const validation = updateGroupSchema.safeParse(rawData);
     if (!validation.success) return { error: 'Validation failed' };
 
-    // Auth Check
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
+    const access = await requireManager(validation.data.groupId);
+    if (!access) return NOT_MANAGER;
 
-    // RBAC Check (Must be admin)
-    const { data: member } = await supabase.from('group_members')
-        .select('role')
-        .eq('group_id', validation.data.groupId)
-        .eq('user_id', user.id)
-        .single();
-
-    if (!member || !['supervisor', 'labmanager', 'owner'].includes(member.role)) {
-        return { error: 'Insufficient permissions' };
-    }
-
-    const { error } = await supabase.from('groups')
-        .update({
-            name: validation.data.name,
-            description: validation.data.description,
-            logbook_is_private: validation.data.logbook_is_private
-        } as any)
-        .eq('id', validation.data.groupId);
-
-    if (error) return { error: error.message };
-
-    revalidatePath(`/${validation.data.groupId}/settings`);
-    return { success: true };
+    return updateGroup(validation.data.groupId, {
+        name: validation.data.name,
+        description: validation.data.description,
+        // Only the creator reads a private logbook, so only the creator can open it.
+        ...(formData.has('logbook_is_private') && { logbook_is_private: validation.data.logbook_is_private }),
+    });
 }
 
 const updateRoleSchema = z.object({
     groupId: z.string(),
     userId: z.string(),
-    role: z.string(),
+    role: z.enum(GROUP_ROLES),
 });
 
-export async function updateMemberRoleAction(formData: FormData) {
+export async function updateMemberRoleAction(formData: FormData): Promise<ActionResult> {
     const supabase = await createClient();
     const rawData = {
         groupId: formData.get('groupId'),
@@ -169,58 +171,38 @@ export async function updateMemberRoleAction(formData: FormData) {
     const validation = updateRoleSchema.safeParse(rawData);
     if (!validation.success) return { error: 'Validation failed' };
 
-    // Auth & Permission Check (Ideally refactor this into a reusable checks function)
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
+    if (!await requireManager(validation.data.groupId)) return NOT_MANAGER;
 
-    const { data: currentUserMember } = await supabase.from('group_members')
-        .select('role')
-        .eq('group_id', validation.data.groupId)
-        .eq('user_id', user.id)
-        .single();
-
-    if (!currentUserMember || !['supervisor', 'labmanager', 'owner'].includes(currentUserMember.role)) {
-        return { error: 'Permission denied' };
-    }
-
-    const { error } = await supabase.from('group_members')
+    const { data, error } = await supabase.from('group_members')
         .update({ role: validation.data.role })
         .eq('group_id', validation.data.groupId)
-        .eq('user_id', validation.data.userId);
+        .eq('user_id', validation.data.userId)
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This member could not be changed' };
 
     revalidatePath(`/${validation.data.groupId}/settings`);
     return { success: true };
 }
 
-export async function removeMemberAction(formData: FormData) {
+export async function removeMemberAction(formData: FormData): Promise<ActionResult> {
     const supabase = await createClient();
     const groupId = formData.get('groupId') as string;
     const userId = formData.get('userId') as string;
 
     if (!groupId || !userId) return { error: 'Missing data' };
 
-    // Auth & Permission Check
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
+    if (!await requireManager(groupId)) return NOT_MANAGER;
 
-    const { data: currentUserMember } = await supabase.from('group_members')
-        .select('role')
-        .eq('group_id', groupId)
-        .eq('user_id', user.id)
-        .single();
-
-    if (!currentUserMember || !['supervisor', 'labmanager', 'owner'].includes(currentUserMember.role)) {
-        return { error: 'Permission denied' };
-    }
-
-    const { error } = await supabase.from('group_members')
+    const { data, error } = await supabase.from('group_members')
         .delete()
         .eq('group_id', groupId)
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This member could not be removed' };
 
     revalidatePath(`/${groupId}/settings`);
     return { success: true };
@@ -240,8 +222,7 @@ const driveSettingsSchema = z.object({
     calendarId: z.string().optional(),
 });
 
-export async function updateDriveSettingsAction(formData: FormData) {
-    const supabase = await createClient();
+export async function updateDriveSettingsAction(formData: FormData): Promise<ActionResult> {
     const rawData = {
         groupId: formData.get('groupId'),
         clientId: formData.get('clientId'),
@@ -258,50 +239,19 @@ export async function updateDriveSettingsAction(formData: FormData) {
     const validation = driveSettingsSchema.safeParse(rawData);
     if (!validation.success) return { error: 'Validation failed' };
 
-    // Auth Check
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
-
-    // RBAC Check
-    const { data: member } = await supabase.from('group_members')
-        .select('role')
-        .eq('group_id', validation.data.groupId)
-        .eq('user_id', user.id)
-        .single();
-
-    if (!member || !['supervisor', 'labmanager', 'owner'].includes(member.role)) {
-        return { error: 'Insufficient permissions' };
-    }
-
-    const { error } = await supabase.from('groups')
-        .update({
-            drive_settings: {
-                clientId: validation.data.clientId,
-                apiKey: validation.data.apiKey,
-                folderId: validation.data.folderId,
-                reportFolderId: validation.data.reportFolderId,
-                meetingFolderId: validation.data.meetingFolderId,
-                pptFolderId: validation.data.pptFolderId,
-                sampleFolderId: validation.data.sampleFolderId,
-                calendarId: validation.data.calendarId,
-            }
-        })
-        .eq('id', validation.data.groupId);
-
-    if (error) return { error: error.message };
-
-    revalidatePath(`/${validation.data.groupId}/settings`);
-    return { success: true };
+    const { groupId, ...settings } = validation.data;
+    if (!await requireManager(groupId)) return NOT_MANAGER;
+    return updateGroup(groupId, { drive_settings: settings });
 }
 
 // AI Settings Actions
 const aiSettingsSchema = z.object({
     groupId: z.string(),
-    geminiApiKey: z.string().min(1, "Gemini API Key is required"),
+    geminiApiKey: z.string().trim(),
     model: z.string().trim().min(1, 'Gemini model ID is required'),
 });
 
-export async function updateAISettingsAction(formData: FormData) {
+export async function updateAISettingsAction(formData: FormData): Promise<ActionResult> {
     const supabase = await createClient();
     const rawData = {
         groupId: formData.get('groupId'),
@@ -312,52 +262,25 @@ export async function updateAISettingsAction(formData: FormData) {
     const validation = aiSettingsSchema.safeParse(rawData);
     if (!validation.success) return { error: 'Validation failed' };
 
-    // Auth Check
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
+    const { groupId, geminiApiKey, model } = validation.data;
+    if (!await requireManager(groupId)) return NOT_MANAGER;
 
-    // RBAC Check
-    const { data: member } = await supabase.from('group_members')
-        .select('role')
-        .eq('group_id', validation.data.groupId)
-        .eq('user_id', user.id)
-        .single();
-
-    if (!member || !['supervisor', 'labmanager', 'owner'].includes(member.role)) {
-        return { error: 'Insufficient permissions' };
-    }
-
-    const { error } = await supabase.from('groups')
-        .update({
-            ai_settings: {
-                geminiApiKey: validation.data.geminiApiKey,
-                model: validation.data.model,
-            }
-        } as any)
-        .eq('id', validation.data.groupId);
-
+    // The form never receives the saved key; an empty field keeps it.
+    const { data: group, error } = await supabase.from('groups').select('ai_settings').eq('id', groupId).single();
     if (error) return { error: error.message };
+    const saved = (group.ai_settings ?? {}) as { [key: string]: Json | undefined };
+    if (!geminiApiKey && !saved.geminiApiKey) return { error: 'Gemini API Key is required' };
 
-    revalidatePath(`/${validation.data.groupId}/settings`);
-    return { success: true };
+    return updateGroup(groupId, { ai_settings: { ...saved, model, ...(geminiApiKey && { geminiApiKey }) } });
 }
 
 // ─── SEARCH PLATFORM USERS (for invite) ──────────────────────────
-export async function searchPlatformUsersAction(searchQuery: string, groupId: string) {
+type UserSearchResult = { error: string; data?: undefined }
+    | { error?: undefined; data: { id: string; full_name: string | null; email: string; avatar_url: string | null }[] };
+
+export async function searchPlatformUsersAction(searchQuery: string, groupId: string): Promise<UserSearchResult> {
     const supabase = await createClient();
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
-
-    // Permission check
-    const { data: currentMember } = await supabase.from('group_members')
-        .select('role')
-        .eq('group_id', groupId)
-        .eq('user_id', user.id)
-        .single();
-
-    if (!currentMember || !['supervisor', 'labmanager', 'owner'].includes(currentMember.role)) {
-        return { error: 'Permission denied' };
-    }
+    if (!await requireManager(groupId)) return NOT_MANAGER;
 
     // Get existing group member IDs
     const { data: existingMembers } = await supabase
@@ -367,11 +290,15 @@ export async function searchPlatformUsersAction(searchQuery: string, groupId: st
 
     const existingIds = (existingMembers || []).map(m => m.user_id);
 
+    // Commas, quotes and wildcards have a meaning in the filter below.
+    const term = searchQuery.replace(/[,()"\\%*]/g, ' ').trim();
+    if (term.length < 2) return { data: [] };
+
     // Search profiles (by name or email) excluding existing members
     const { data: profiles, error } = await supabase
         .from('profiles')
         .select('id, full_name, email, avatar_url')
-        .or(`full_name.ilike.%${searchQuery}%,email.ilike.%${searchQuery}%`)
+        .or(`full_name.ilike.%${term}%,email.ilike.%${term}%`)
         .not('id', 'in', `(${existingIds.length > 0 ? existingIds.join(',') : '00000000-0000-0000-0000-000000000000'})`)
         .limit(10);
 
@@ -380,21 +307,9 @@ export async function searchPlatformUsersAction(searchQuery: string, groupId: st
 }
 
 // ─── INVITE MEMBER TO GROUP ──────────────────────────────────────
-export async function inviteMemberAction(groupId: string, targetUserId: string) {
+export async function inviteMemberAction(groupId: string, targetUserId: string): Promise<ActionResult> {
     const supabase = await createClient();
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
-
-    // Permission check
-    const { data: currentMember } = await supabase.from('group_members')
-        .select('role')
-        .eq('group_id', groupId)
-        .eq('user_id', user.id)
-        .single();
-
-    if (!currentMember || !['supervisor', 'labmanager', 'owner'].includes(currentMember.role)) {
-        return { error: 'Permission denied' };
-    }
+    if (!await requireManager(groupId)) return NOT_MANAGER;
 
     // Check not already a member
     const { data: existing } = await supabase.from('group_members')
@@ -512,66 +427,46 @@ export async function requestJoinGroupAction(groupId: string) {
 }
 
 // ─── APPROVE / REJECT JOIN REQUEST ────────────────────────────────
-export async function approveJoinRequestAction(memberId: string, groupId: string) {
+export async function approveJoinRequestAction(memberId: string, groupId: string): Promise<ActionResult> {
     const supabase = await createClient();
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
+    if (!await requireManager(groupId)) return NOT_MANAGER;
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('group_members')
         .update({ status: 'active' })
         .eq('id', memberId)
-        .eq('group_id', groupId);
+        .eq('group_id', groupId)
+        .eq('status', 'pending')
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This request is no longer pending' };
     revalidatePath(`/${groupId}/settings`);
     return { success: true };
 }
 
-export async function rejectJoinRequestAction(memberId: string, groupId: string) {
+export async function rejectJoinRequestAction(memberId: string, groupId: string): Promise<ActionResult> {
     const supabase = await createClient();
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
+    if (!await requireManager(groupId)) return NOT_MANAGER;
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('group_members')
         .delete()
         .eq('id', memberId)
-        .eq('group_id', groupId);
+        .eq('group_id', groupId)
+        .eq('status', 'pending')
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This request is no longer pending' };
     revalidatePath(`/${groupId}/settings`);
     return { success: true };
 }
 
-export async function updateGroupModulesAction(groupId: string, visibleModules: string[]) {
-    const supabase = await createClient();
-    const user = await getUser();
-    if (!user) return { error: 'Unauthorized' };
-
-    // Check manager or system admin permissions
-    const [role, isOwner, systemRole] = await Promise.all([
-        getGroupRole(groupId, supabase, user.id),
-        isGroupOwner(groupId),
-        getSystemRole(supabase, user.id),
-    ]);
-
-    const canManage = isGroupAdmin(role) || isOwner || systemRole === 'admin';
-    if (!canManage) {
-        return { error: 'No tienes permisos de administrador para modificar los módulos de este grupo.' };
-    }
-
-    const { error } = await supabase
-        .from('groups')
-        .update({ visible_modules: visibleModules } as any)
-        .eq('id', groupId);
-
-    if (error) return { error: error.message };
-
-    revalidatePath(`/${groupId}`);
-    revalidatePath(`/${groupId}/settings`);
-    revalidatePath(`/admin`);
-    return { success: true };
+export async function updateGroupModulesAction(groupId: string, visibleModules: string[]): Promise<ActionResult> {
+    if (!isValidPermissionList(visibleModules)) return { error: 'Invalid module configuration' };
+    if (!await requireManager(groupId)) return NOT_MANAGER;
+    const result = await updateGroup(groupId, { visible_modules: visibleModules });
+    revalidatePath('/admin');
+    return result;
 }
-
-

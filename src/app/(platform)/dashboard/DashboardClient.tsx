@@ -28,9 +28,10 @@ interface DashboardClientProps {
     defaultGroupId: string | null;
     userEmail: string;
     isSysAdmin: boolean;
+    isInactive: boolean;
 }
 
-export function DashboardClient({ allGroups, myGroups, defaultGroupId, userEmail, isSysAdmin }: DashboardClientProps) {
+export function DashboardClient({ allGroups, myGroups, defaultGroupId, userEmail, isSysAdmin, isInactive }: DashboardClientProps) {
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
     const [showModal, setShowModal] = useState<'create' | null>(null);
@@ -85,6 +86,11 @@ export function DashboardClient({ allGroups, myGroups, defaultGroupId, userEmail
 
     return (
         <div className="min-h-screen bg-slate-50">
+            {isInactive && (
+                <p role="alert" className="bg-red-50 px-8 py-3 text-sm text-red-700">
+                    Your account is inactive, so you cannot open any group. Contact an administrator.
+                </p>
+            )}
             {/* Header */}
             <div className="bg-white border-b border-slate-200 px-8 py-4">
                 <div className="max-w-6xl mx-auto flex justify-between items-center">
@@ -269,7 +275,10 @@ export function DashboardClient({ allGroups, myGroups, defaultGroupId, userEmail
             {showModal === 'create' && (
                 <Modal title="Create a New Group" onClose={() => setShowModal(null)}>
                     <form
-                        action={async (fd) => { await createGroupAction(fd); }}
+                        action={async (fd) => {
+                            const result = await createGroupAction(fd);
+                            if (result?.error) toast.error(result.error);
+                        }}
                         className="space-y-4"
                     >
                         <div>

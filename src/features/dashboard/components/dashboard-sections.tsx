@@ -1,3 +1,4 @@
+import { isManagerRole } from '@/lib/auth/module-permissions';
 import { createClient, getUser } from '@/lib/supabase/server';
 import { getGroupSummary } from '@/lib/supabase/queries';
 import { getGroupRole } from '@/lib/auth/roles';
@@ -36,7 +37,7 @@ export async function DashboardReviews({ groupId }: { groupId: string }) {
     if (reports.error || drive.error) throw new Error('Could not load pending reports');
     return <PendingReviewCard groupId={groupId} count={reports.count ?? 0}
         pendingReports={reports.data ?? []} unseenDriveReports={drive.data ?? []}
-        canReview={role === 'owner' || role === 'supervisor' || role === 'labmanager'} />;
+        canReview={isManagerRole(role)} />;
 }
 
 export async function DashboardMeetings({ groupId }: { groupId: string }) {

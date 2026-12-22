@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { getSystemRole } from "@/lib/auth/roles";
+import { isValidPermissionList } from "@/lib/auth/module-permissions";
 import { revalidatePath } from "next/cache";
 type AdminClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -33,12 +34,14 @@ export async function updateUserSystemRoleAction(userId: string, newRole: 'admin
     await requireAdmin();
     const supabase = await createClient();
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('profiles')
         .update({ system_role: newRole })
-        .eq('id', userId);
+        .eq('id', userId)
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This user could not be changed' };
 
     revalidatePath('/admin');
     return { success: true };
@@ -49,12 +52,14 @@ export async function updateUserStatusAction(userId: string, newStatus: 'active'
     await requireAdmin();
     const supabase = await createClient();
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('profiles')
         .update({ status: newStatus })
-        .eq('id', userId);
+        .eq('id', userId)
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This user could not be changed' };
 
     revalidatePath('/admin');
     return { success: true };
@@ -85,12 +90,14 @@ export async function deleteGroupAction(groupId: string) {
     await requireAdmin();
     const supabase = await createClient();
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('groups')
         .delete()
-        .eq('id', groupId);
+        .eq('id', groupId)
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This group could not be deleted' };
 
     revalidatePath('/admin');
     return { success: true };
@@ -137,22 +144,6 @@ export async function getAdminSnapshotAction() {
     return { users: users.data ?? [], groups: groups.data ?? [], stats: stats.data, notifications: notifications.data ?? [] };
 }
 
-// ─── DELETE USER ─────────────────────────────────────────────────
-export async function deleteUserAction(userId: string) {
-    await requireAdmin();
-    const supabase = await createClient();
-
-    // Delete from profiles (auth user deletion requires service role; profile deletion is sufficient for app)
-    const { error } = await supabase
-        .from('profiles')
-        .delete()
-        .eq('id', userId);
-
-    if (error) return { error: error.message };
-    revalidatePath('/admin');
-    return { success: true };
-}
-
 // ─── ALL PENDING JOIN REQUESTS (across all groups) ────────────────
 export async function getAllPendingRequestsAction() {
     await requireAdmin();
@@ -182,14 +173,17 @@ async function readPendingRequests(supabase: AdminClient) {
 // ─── UPDATE GROUP VISIBLE MODULES (Platform Admin) ───────────────
 export async function updateGroupModulesByAdminAction(groupId: string, visibleModules: string[]) {
     await requireAdmin();
+    if (!isValidPermissionList(visibleModules)) return { error: 'Invalid module configuration' };
     const supabase = await createClient();
 
-    const { error } = await supabase
+    const { data, error } = await supabase
         .from('groups')
-        .update({ visible_modules: visibleModules } as any)
-        .eq('id', groupId);
+        .update({ visible_modules: visibleModules })
+        .eq('id', groupId)
+        .select('id');
 
     if (error) return { error: error.message };
+    if (!data.length) return { error: 'This group could not be changed' };
 
     revalidatePath(`/${groupId}`);
     revalidatePath(`/${groupId}/settings`);

@@ -1,3 +1,4 @@
+import { requireModule } from '@/lib/auth/roles';
 import { createClient } from "@/lib/supabase/server";
 import { DriveBrowser } from "@/features/google-drive/components/drive-browser";
 import { HardDrive } from "lucide-react";
@@ -8,6 +9,7 @@ interface PageProps {
 
 export default async function GoogleDrivePage({ params }: PageProps) {
     const { groupId } = await params;
+    await requireModule(groupId, 'google-drive');
     const supabase = await createClient();
 
     // Fetch drive settings from group
