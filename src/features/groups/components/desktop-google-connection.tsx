@@ -57,7 +57,7 @@ export function DesktopGoogleConnection({ groupId }: { groupId: string }) {
                 return 'Renewal verified without another authorization window.';
             })}>Check renewal</button>
             <button type="button" className={buttonStyle} disabled={busy || !status?.connected} onClick={() => run(async () => {
-                const result = await syncPendingRamanReferences(groupId);
+                const result = await syncPendingRamanReferences(groupId, undefined, true);
                 window.dispatchEvent(new Event('phdnexus-raman-synced'));
                 return `${result.synced} references synced. ${result.pending} pending.`;
             })}>Retry pending references</button>

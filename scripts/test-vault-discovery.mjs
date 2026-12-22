@@ -21,7 +21,7 @@ assert.deepEqual(calls[0].filters,[['group_id','g'],['logbook_id','book'],['char
 assert.match(calls[0].fields,/data, performed_at, created_at/);
 pages=[Array.from({length:500},(_,i)=>({id:i})),[{id:500}]];
 result=await load('g'); assert.equal(result.data.length,501);
-assert.equal(calls[1].fields,'id, name, sample_code, logbook_id');
+assert.equal(calls[1].fields,'id, name, sample_code, parent_id, logbook_id');
 assert.deepEqual(calls[2].range,[500,999]);
 failure=true; assert.equal((await load('g','book')).error,'denied');
 const modal=fs.readFileSync('src/features/map-analyzer/components/vault-explorer-modal.tsx','utf8');
@@ -35,7 +35,7 @@ console.log('Vault discovery regression checks passed');
 // Exercise the real selection callback with a Supabase-shaped response.
 const handlerSource=modal.slice(modal.indexOf('    const handleSelectLogbook ='),modal.indexOf('    const handleSelectSample ='));
 let displayed=[], errorMessage=null, stateLoading=false, pending=[];
-const requestContext={exports:{},groupId:'g',discoveryRequest:{current:0},
+const requestContext={exports:{},groupId:'g',reviewedMeasurementParameters:data=>data,discoveryRequest:{current:0},
  getVaultSamplesAction:()=>new Promise(resolve=>pending.push(resolve)),
  setLoadError:v=>errorMessage=v,setFiles:v=>displayed=v,setDbSamples:()=>{},setSelectedPaths:()=>{},setStep:()=>{},setSearch:()=>{},setFacetFilters:()=>{},setStatusFilter:()=>{},setDateFrom:()=>{},setDateTo:()=>{},setLoading:v=>stateLoading=v,setSelectedDbLogbook:()=>{},setIsLegacyMode:()=>{},setSelectedSample:()=>{},toast:{error:()=>{}}};
 vm.runInNewContext(ts.transpileModule(handlerSource+'\nexports.select=handleSelectLogbook;',{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText,requestContext);

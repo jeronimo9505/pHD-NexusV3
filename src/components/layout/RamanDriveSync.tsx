@@ -22,7 +22,8 @@ export function RamanDriveSync({ groupId, userId }: { groupId: string; userId: s
         const session = createClient().auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_OUT' || (session && session.user.id !== userId)) current = false;
         });
-        const timer = setInterval(run, 60_000);
+        // Saving, connecting and coming back online or to the window also start it.
+        const timer = setInterval(run, 5 * 60_000);
         const renewal = setInterval(refresh, 5 * 60_000);
         window.addEventListener('online', run);
         window.addEventListener('phdnexus-google-connected', run);

@@ -12,15 +12,28 @@ async function access(groupId: string) {
     return { client, userId: user.id };
 }
 
-export async function getPendingRamanReferencesAction(groupId: string) {
+// Only identifiers: this runs in the background, and each job carries a whole spectrum.
+export async function getPendingRamanReferencesAction(groupId: string): Promise<{ data?: { id: string; jobId: string | null }[]; error?: string }> {
     try {
         const { client, userId } = await access(groupId);
         const { data, error } = await client.from('sample_characterizations')
-            .select('id, data, samples!inner(group_id)').eq('samples.group_id', groupId).eq('type', 'Raman')
+            .select('id, jobId:data->raman_drive_sync->>job_id, samples!inner(group_id)').eq('samples.group_id', groupId).eq('type', 'Raman')
             .eq('data->raman_drive_sync->>status', 'pending').eq('data->raman_drive_sync->>owner_id', userId).order('id').limit(50);
         if (error) return { error: error.message };
-        return { data: data || [] };
+        return { data: (data || []).map(row => ({ id: row.id, jobId: row.jobId as string | null })) };
     } catch { return { error: 'Could not read pending Raman references' }; }
+}
+
+/** The complete job, read only when it is about to be uploaded. */
+export async function getRamanReferenceJobAction(groupId: string, id: string): Promise<{ job?: any; error?: string }> {
+    try {
+        const { client, userId } = await access(groupId);
+        const { data, error } = await client.from('sample_characterizations')
+            .select('job:data->raman_drive_sync, samples!inner(group_id)').eq('samples.group_id', groupId).eq('id', id).maybeSingle();
+        if (error) return { error: error.message };
+        const job = data?.job as { owner_id?: string; status?: string } | null | undefined;
+        return job?.status === 'pending' && job.owner_id === userId ? { job } : {};
+    } catch { return { error: 'Could not read the pending Raman reference' }; }
 }
 
 // Lock and merge inside Postgres: never put the spectrum snapshot in a URL.

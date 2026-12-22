@@ -7,7 +7,9 @@ const compile = source => ts.transpileModule(source, { compilerOptions: { module
 const rows = [{ id: 'c1', data: { raman_drive_sync: { status: 'pending', job_id: 'job-1', name: 'reference.json', payload: { data: [{ x: 1, y: 2 }] } } } }];
 let networkFailure = true, uploads = [], writes = [], conflict = false, verified = true;
 const requests = [];
-const context = { exports: {}, Blob, crypto, require(name) {
+let jobReads = 0, now = 1_000_000;
+class FakeDate extends Date { static now() { return now; } }
+const context = { exports: {}, Blob, crypto, Date: FakeDate, require(name) {
     if (name === '@/lib/google/desktop-drive') return { desktopDriveCommand: async()=>verified, ramanDriveFetch: async (url, options = {}) => {
         requests.push(url);
         if (url.includes('generateIds')) return { ok: true, json: async () => ({ ids: ['stable-id'] }) };
@@ -19,7 +21,8 @@ const context = { exports: {}, Blob, crypto, require(name) {
         return { ok: true, json: async () => ({ id: 'stable-id', appProperties: { nexusRamanJob: conflict ? 'other-job' : 'job-1' } }) };
     } };
     if (name === './raman-reference-actions') return {
-        getPendingRamanReferencesAction: async () => ({ data: rows.filter(r => r.data.raman_drive_sync.status === 'pending') }),
+        getPendingRamanReferencesAction: async () => ({ data: rows.filter(r => r.data.raman_drive_sync.status === 'pending').map(r => ({ id: r.id, jobId: r.data.raman_drive_sync.job_id })) }),
+        getRamanReferenceJobAction: async (group, id) => { jobReads++; return { job: rows.find(r => r.id === id).data.raman_drive_sync }; },
         updateRamanReferenceSyncAction: async input => {
             writes.push(input);
             const job = rows[0].data.raman_drive_sync;
@@ -36,6 +39,10 @@ await assert.rejects(sync('group'), /response lost/);
 assert.equal(rows[0].data.raman_drive_sync.status, 'pending');
 assert.equal(rows[0].data.raman_drive_sync.file_id, 'stable-id');
 assert.equal(rows[0].data.raman_spectrum_file_id, undefined);
+const readsAfterFailure = jobReads;
+assert.equal(JSON.stringify(await sync('group')), '{"synced":0,"pending":1}', 'a recent failure waits');
+assert.equal(jobReads, readsAfterFailure, 'waiting jobs do not download their spectrum');
+now += 60_001;
 let result = await sync('group');
 assert.equal(result.synced, 1);
 assert.equal(requests.filter(url => url.includes('generateIds')).length, 1, 'retry reuses persisted Drive ID');
@@ -43,8 +50,11 @@ assert.ok(uploads.every(body => body.includes('stable-id')));
 assert.equal(writes.filter(w => w.complete).length, 1, 'only confirmed files are linked');
 rows[0].data.raman_drive_sync.status = 'pending'; conflict = true;
 await assert.rejects(sync('group'), /different reference/);
+now += 60_001;
 assert.equal(rows[0].data.raman_drive_sync.status, 'pending');
-let length = requests.length; verified=false; await assert.rejects(sync('group'), /modified after saving/); assert.equal(requests.length,length); verified=true;
+let length = requests.length; verified=false; await assert.rejects(sync('group'), /modified after saving/); assert.equal(requests.length,length);
+now += 60_001; assert.equal((await sync('group')).synced, 0, 'the second failure waits longer');
+await assert.rejects(sync('group', undefined, true), /modified after saving/, 'a manual retry does not wait'); verified=true;
 await sync('group', () => false); assert.equal(requests.length, length);
 
 // Real token/fetch adapter: native detection, account scoping, one refresh on 401.
@@ -102,6 +112,8 @@ const submitContext = { exports:{}, Blob, File, crypto, console,
     localStorage:{getItem:()=>null,setItem(){}},window:{dispatchEvent:event=>events.push(event.type)},Event,
     toast:{error:error=>saveErrors.push(error),success(){},info(){}},onClose(){},
     uploadFileToDrive(){throw Error('Native submit must not upload before Supabase confirmation');},
+    logbookName:'Samples',saveRequestId:{current:'request'},
+    prepareCharacterizationSave:async(group,type,data)=>({data}),finishCharacterizationSave:async()=>{},
     updateCharacterizationAction:input=>{submitted.push(input);return new Promise(resolve=>saveResolve=resolve);},
 };
 vm.runInNewContext(compile(submitSource+'\nexports.submit=handleSubmit;'),submitContext);
