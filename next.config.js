@@ -9,14 +9,6 @@ const nextConfig = {
             static: 300,   // Cache static pages for 5 minutes
         },
     },
-    images: {
-        remotePatterns: [
-            {
-                protocol: 'https',
-                hostname: '**',
-            },
-        ],
-    },
     async headers() {
         return [
             {
