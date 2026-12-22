@@ -59,7 +59,7 @@ Both run the same `src/` code against the same Supabase project (`rufjebyqbdpdgn
 
 ### Not part of the application
 
-`scratch/` (one-off scripts; `scratch/SPECTROview` is an upstream clone recorded as an unconfigured gitlink), `Referencia, codigos/`, `Nueva carpeta/`, `_archive/`, `backups/`, `.gemini/`, `.agent/`, and the root `ts-err*.txt` / `strict-errors.txt` dumps. Do not use them as a reference for current behavior. The exception is `scratch/test_vault/`, which the WIP tests use as their temp root.
+`scratch/` (one-off scripts; `scratch/SPECTROview` is an upstream clone recorded as an unconfigured gitlink), `Referencia, codigos/`, `Nueva carpeta/`, `_archive/`, `backups/`, `.gemini/` and `.agent/`. Do not use them as a reference for current behavior. The exception is `scratch/test_vault/`, which the WIP tests use as their temp root.
 
 ### Frontend conventions
 
@@ -88,7 +88,7 @@ SQL is written by hand and applied to Supabase separately. `db/migrations/` hold
 
 1. Read the feature's code and its contract doc first; find the root cause before changing anything.
 2. Keep changes small and do not mix refactors with behavior changes. Add new code in focused modules instead of growing `rgi-view.tsx`, `rgi2-view.tsx`, `comparison-view.tsx`, `characterization-modal.tsx` or `main.py`.
-3. Run `npm run check` plus the test scripts for the affected area. The scripts are independent, so they can run in parallel. Set `PYTHONDONTWRITEBYTECODE=1` for Python: some `.pyc` files are tracked.
+3. Run `npm run check` plus the test scripts for the affected area. The scripts are independent, so they can run in parallel.
 4. Report failures and skipped checks as they are. Do not commit, push (`main` deploys to production), or change Supabase unless the user asks.
 
 ### Security and correctness rules
@@ -102,7 +102,7 @@ SQL is written by hand and applied to Supabase separately. `db/migrations/` hold
 
 ## Project rules
 
-- The user writes in Spanish. Reply in Spanish, but everything implemented must be in English: UI text, error messages, AI prompts, identifiers, comments, commit messages, SQL and new docs. Never copy Spanish wording from a request into the code. Many docs and existing strings are still in Spanish; translate the ones in the code you touch.
+- The user writes in Spanish. Reply in Spanish, but everything implemented must be in English: UI text, error messages, AI prompts, identifiers, comments, commit messages, SQL and new docs. Never copy Spanish wording from a request into the code. The interface is in English (dates use `en-GB`); many docs and `scripts/google-oauth-probe.mjs` are still in Spanish.
 - Views rendered inside `DesktopMapAnalyzer` need `w-full flex-1 h-full min-h-0` on their root element, otherwise the dark container shows through. Avoid `max-w-*` wrappers there.
 - Parameter changes in processing views update previews automatically: debounced effect (250–450 ms) with an `AbortController`, keeping the previous plot mounted while loading. No manual "Preview" buttons.
 - In SPECTROview, preparation → peak model → test fit are dependent steps; changing one must invalidate the later ones (`preparationKey` → `modelKey` → `previewKey`).

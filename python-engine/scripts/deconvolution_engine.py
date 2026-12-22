@@ -86,27 +86,27 @@ MODEL_TEMPLATES = {
         "peaks": [
             {
                 "name": "D",  "model": "Lorentzian", "center": 1322.0, "center_min": 1300.0, "center_max": 1360.0, "fwhm_init": 40.0,  "active": True,
-                "description": "Indica defectos, bordes, desorden estructural, interacción con el sustrato o posible efecto del Au/SERS."
+                "description": "Indicates defects, edges, structural disorder, substrate interaction or a possible Au/SERS effect."
             },
             {
                 "name": "G",  "model": "Lorentzian", "center": 1583.0, "center_min": 1550.0, "center_max": 1610.0, "fwhm_init": 20.0,  "active": True,
-                "description": "Es la banda principal del grafeno/grafito, asociada a vibraciones de enlaces sp² C–C."
+                "description": "Main band of graphene/graphite, associated with sp² C–C bond vibrations."
             },
             {
                 "name": "D_prime", "model": "Lorentzian", "center": 1620.0, "center_min": 1605.0, "center_max": 1635.0, "fwhm_init": 15.0,  "active": False,
-                "description": "Hombro derecho de la banda G. Suele aparecer cuando hay banda D clara. Activar para probar el modelo G + D' y verificar si mejora el residual local."
+                "description": "Right shoulder of the G band. Usually appears together with a clear D band. Activate it to test the G + D' model and check whether the local residual improves."
             },
             {
                 "name": "2460", "model": "Lorentzian", "center": 2460.0, "center_min": 2430.0, "center_max": 2490.0, "fwhm_init": 30.0,  "active": True,
-                "description": "Probablemente corresponde a una banda combinada de segundo orden (ej. D+G*). Compatible con grafeno."
+                "description": "Probably a second-order combination band (e.g. D+G*). Compatible with graphene."
             },
             {
                 "name": "2D", "model": "Lorentzian", "center": 2637.0, "center_min": 2600.0, "center_max": 2700.0, "fwhm_init": 35.0,  "active": True,
-                "description": "Banda importante para evaluar número de capas. Intensa y estrecha favorece monolayer-like."
+                "description": "Important band for evaluating the number of layers. A strong, narrow band suggests monolayer-like graphene."
             },
             {
                 "name": "2800", "model": "Lorentzian", "center": 2800.0, "center_min": 2750.0, "center_max": 2850.0, "fwhm_init": 40.0,  "active": False,
-                "description": "Banda secundaria tentativa. Las tipo D+G suelen estar en 2900-2950, por lo que requiere revisión."
+                "description": "Tentative secondary band. D+G bands are usually at 2900-2950, so it needs review."
             },
         ],
     },

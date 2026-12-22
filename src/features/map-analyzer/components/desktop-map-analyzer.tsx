@@ -489,7 +489,7 @@ export function DesktopMapAnalyzer({ groupId }: { groupId: string }) {
             if (res.data) {
                 toast.success('Saved successfully');
                 setSaveName(name);
-                // Actualizar la lista local inmediatamente
+                // Update the local list right away
                 setSavedWorkspaces(prev => [res.data, ...prev.filter(w => w.id !== res.data.id)]);
             } else {
                 toast.error(res.error || 'Failed to save');

@@ -958,7 +958,7 @@ export function RgiView({ vaultRoot, h5Path, mapWidth, mapHeight, stepSize = 1.0
                 const idx = y * mapWidth + x;
                 if (idx >= nSpectra) {
                     row.push(NaN);
-                    textRow.push("Empty Píxel");
+                    textRow.push("Empty pixel");
                     continue;
                 }
 

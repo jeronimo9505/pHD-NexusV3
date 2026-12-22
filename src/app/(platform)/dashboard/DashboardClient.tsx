@@ -133,8 +133,8 @@ export function DashboardClient({ allGroups, myGroups, defaultGroupId, userEmail
                                 </button>
                                 {showLockMsg && (
                                     <div className="absolute right-0 top-full mt-2 w-64 bg-slate-900 text-white text-xs rounded-xl px-4 py-3 shadow-xl z-50 leading-relaxed">
-                                        <p className="font-semibold mb-1">🔒 Acción restringida</p>
-                                        <p className="text-slate-300">Solo los administradores del sistema pueden crear grupos. Solicita unirte a uno existente.</p>
+                                        <p className="font-semibold mb-1">🔒 Restricted action</p>
+                                        <p className="text-slate-300">Only system administrators can create groups. Ask to join an existing one.</p>
                                         <div className="absolute -top-1.5 right-4 w-3 h-3 bg-slate-900 rotate-45 rounded-sm" />
                                     </div>
                                 )}

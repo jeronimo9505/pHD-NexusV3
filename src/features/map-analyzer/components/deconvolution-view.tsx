@@ -533,13 +533,13 @@ export function DeconvolutionView({ vaultRoot, h5Path, mapWidth, mapHeight, nSpe
         <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50 backdrop-blur-md sticky top-0 z-10">
           <h2 className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Analysis Engine</h2>
           <div className="flex gap-1">
-            <button onClick={() => setShowTemplates(!showTemplates)} className="p-1.5 hover:bg-slate-800 rounded-md transition-colors text-slate-400" title="Cargar Template">
+            <button onClick={() => setShowTemplates(!showTemplates)} className="p-1.5 hover:bg-slate-800 rounded-md transition-colors text-slate-400" title="Load template">
               <FolderOpen className="w-4 h-4" />
             </button>
-            <button onClick={() => { setSaveNameInput(''); setShowSaveInput(!showSaveInput); }} className="p-1.5 hover:bg-slate-800 rounded-md transition-colors text-slate-400" title="Guardar como Template">
+            <button onClick={() => { setSaveNameInput(''); setShowSaveInput(!showSaveInput); }} className="p-1.5 hover:bg-slate-800 rounded-md transition-colors text-slate-400" title="Save as template">
               <Plus className="w-4 h-4" />
             </button>
-            <button onClick={handleSaveConfigFile} className="p-1.5 hover:bg-slate-800 rounded-md transition-colors text-indigo-400" title="Guardar en archivo HDF5">
+            <button onClick={handleSaveConfigFile} className="p-1.5 hover:bg-slate-800 rounded-md transition-colors text-indigo-400" title="Save to the HDF5 file">
               <Save className="w-4 h-4" />
             </button>
           </div>
@@ -550,7 +550,7 @@ export function DeconvolutionView({ vaultRoot, h5Path, mapWidth, mapHeight, nSpe
             <input 
               autoFocus
               className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 outline-none focus:ring-1 focus:ring-indigo-500 placeholder:text-slate-700"
-              placeholder="Nombre del template..."
+              placeholder="Template name..."
               value={saveNameInput}
               onChange={e => setSaveNameInput(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleSaveTemplate()}
@@ -628,7 +628,7 @@ export function DeconvolutionView({ vaultRoot, h5Path, mapWidth, mapHeight, nSpe
             <div className="pl-7 space-y-4">
               {/* Quick Access Presets */}
               <div className="space-y-1.5">
-                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Presets del Sistema</span>
+                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">System presets</span>
                 <div className="flex flex-wrap gap-1.5">
                   {Object.entries(templates).map(([key, tmpl]) => (
                     <button
@@ -650,7 +650,7 @@ export function DeconvolutionView({ vaultRoot, h5Path, mapWidth, mapHeight, nSpe
               {/* Current Template Info */}
               {templateInfo && (
                 <div className="p-2.5 bg-indigo-900/10 border border-indigo-900/20 rounded-xl">
-                  <div className="text-[8px] font-bold text-indigo-500 uppercase mb-1">Activo: {templateInfo.label}</div>
+                  <div className="text-[8px] font-bold text-indigo-500 uppercase mb-1">Active: {templateInfo.label}</div>
                   <p className="text-[10px] text-slate-500 leading-relaxed italic">&quot;{templateInfo.description}&quot;</p>
                 </div>
               )}

@@ -21,7 +21,7 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
 import multiMonthPlugin from '@fullcalendar/multimonth';
-import esLocale from '@fullcalendar/core/locales/es';
+import enGbLocale from '@fullcalendar/core/locales/en-gb';
 
 /* ─────────────────── Types ─────────────────────────────── */
 interface Task {
@@ -66,7 +66,7 @@ const COLORS = Object.keys(COLOR_CHIP);
 
 function isoToLocal(iso: string) {
     if (!iso) return '';
-    return new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }
 function toYMD(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
@@ -250,7 +250,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
         if (draftEvent) {
             data.push({
                 id: 'draft-new-event',
-                title: '\u2022 Nuevo evento',
+                title: '\u2022 New event',
                 start: draftEvent.start,
                 end: draftEvent.end,
                 allDay: draftEvent.allDay,
@@ -285,7 +285,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
 
     /* ── Actions ── */
     const handleCreate = async () => {
-        if (!formTitle || !formDate) { toast.error('Título y fecha son obligatorios'); return; }
+        if (!formTitle || !formDate) { toast.error('Title and date are required'); return; }
         setCreating(true);
         let startAtStr = '';
         let endAtStr = '';
@@ -349,14 +349,14 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                             },
                             sendUpdates: 'all',
                         });
-                        toast.success('Invitaciones enviadas ✓');
+                        toast.success('Invitations sent ✓');
                     }
                 } catch (e) {
                     console.warn('[Calendar] Could not send invites:', e);
                 }
             }
 
-            toast.success(isEditing ? 'Evento actualizado ✓' : 'Evento creado ✓');
+            toast.success(isEditing ? 'Event updated ✓' : 'Event created ✓');
             setShowForm(false);
             setFormTitle(''); setFormLocation(''); setFormDesc(''); setFormUrl(''); setFormAllDay(false);
             setIsEditing(false); setEditEventId(null); setGcalEventId(null); setDraftEvent(null);
@@ -404,7 +404,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
     };
 
     const handleDelete = async (eventId: string, gcalEventId?: string | null) => {
-        if (!confirm('¿Eliminar este evento?')) return;
+        if (!confirm('Delete this event?')) return;
 
         // If it's a Google Calendar event, delete it there too
         if (calendarId && gcalEventId) {
@@ -421,7 +421,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
         const res = await deleteCalendarEventAction(eventId, groupId);
         if (res.error) toast.error(res.error);
         else { 
-            toast.success('Evento eliminado'); 
+            toast.success('Event deleted'); 
             setSelectedItem(null); 
             // Refresh
             if (rangeRef.current) {
@@ -529,7 +529,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
         // 1. Update Supabase
         const res = await updateCalendarEventAction(original.id, payload);
         if (res.error) {
-            toast.error('Error al sincronizar cambio: ' + res.error);
+            toast.error('Could not sync the change: ' + res.error);
             changeInfo.revert();
             return;
         }
@@ -546,20 +546,20 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                 });
             } catch (e) {
                 console.warn('[Calendar Sync] Google Calendar update failed:', e);
-                toast.error('Local actualizado, pero falló la sincronización con Google.');
+                toast.error('Saved here, but the Google sync failed.');
             }
         }
 
-        toast.success('Calendario actualizado ✓');
+        toast.success('Calendar updated ✓');
     };
 
     const handleGenerateMeet = async () => {
         if (!calendarId) {
-            toast.error('No hay un Google Calendar ID configurado en los ajustes.');
+            toast.error('No Google Calendar ID is configured in Settings.');
             return;
         }
         if (!formTitle) {
-            toast.error('Añade un título al evento primero.');
+            toast.error('Add a title to the event first.');
             return;
         }
 
@@ -592,7 +592,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
             if (res.hangoutLink) {
                 setFormUrl(res.hangoutLink);
                 setGcalEventId(res.id);
-                toast.success('Videoconferencia generada ✓');
+                toast.success('Video call created ✓');
             }
         } catch (error: any) {
             console.error('[Meet Error]', error);
@@ -601,15 +601,15 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
             const status = error?.status ?? error?.result?.error?.code;
 
             if (status === 401) {
-                toast.error('La sesión de Google venció. Pulsa generar Meet de nuevo para conectar.');
+                toast.error('The Google session expired. Add the Meet call again to reconnect.');
             } else if (status === 403) {
-                toast.error(apiMsg || 'Google rechazó la operación. Revisa permisos del calendario, API habilitada y cuota.');
+                toast.error(apiMsg || 'Google rejected the request. Check the calendar permissions, that the API is enabled and the quota.');
             } else if (status === 404) {
-                toast.error('Calendar ID no encontrado. Verifica el ID en los ajustes del grupo.');
+                toast.error('Calendar ID not found. Check the ID in the group settings.');
             } else if (apiMsg) {
-                toast.error('Error Meet: ' + apiMsg);
+                toast.error('Meet error: ' + apiMsg);
             } else {
-                toast.error('Error al conectar con Google Meet. Recarga e inténtalo de nuevo.');
+                toast.error('Could not connect to Google Meet. Reload the page and try again.');
             }
         } finally {
             setIsGeneratingMeet(false);
@@ -692,8 +692,8 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                             <button onClick={() => nav('prev')} className="p-1.5 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors"><ChevronLeft size={18} /></button>
                             <button onClick={() => nav('next')} className="p-1.5 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors"><ChevronRight size={18} /></button>
                         </div>
-                        <button onClick={() => nav('today')} className="px-3 py-1.5 text-xs font-semibold text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors">Hoy</button>
-                        <h2 className="text-base font-bold text-slate-900 min-w-[200px] capitalize">{viewTitle || 'Calendario'}</h2>
+                        <button onClick={() => nav('today')} className="px-3 py-1.5 text-xs font-semibold text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors">Today</button>
+                        <h2 className="text-base font-bold text-slate-900 min-w-[200px] capitalize">{viewTitle || 'Calendar'}</h2>
                         {loadingEvents && <Loader2 size={14} className="animate-spin text-slate-400" />}
                     </div>
 
@@ -701,10 +701,10 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                         {/* Custom view switcher */}
                         <div className="flex bg-slate-100 p-1 rounded-lg">
                             {[
-                                { id: 'multiMonthYear', label: 'Año' },
-                                { id: 'dayGridMonth', label: 'Mes' },
-                                { id: 'timeGridWeek', label: 'Semana' },
-                                { id: 'timeGridDay', label: 'Día' },
+                                { id: 'multiMonthYear', label: 'Year' },
+                                { id: 'dayGridMonth', label: 'Month' },
+                                { id: 'timeGridWeek', label: 'Week' },
+                                { id: 'timeGridDay', label: 'Day' },
                                 { id: 'listMonth', label: 'Agenda' }
                             ].map(v => (
                                 <button key={v.id} onClick={() => changeView(v.id)}
@@ -718,7 +718,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
 
                         <button onClick={handleNewButtonClick}
                             className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors shadow-sm">
-                            <Plus size={14} /> Nuevo
+                            <Plus size={14} /> New
                         </button>
 
                         <button onClick={() => setPanelOpen(p => !p)}
@@ -736,8 +736,8 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                             ref={calendarRef}
                             plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin, listPlugin, multiMonthPlugin]}
                             initialView="dayGridMonth"
-                            locales={[esLocale]}
-                            locale="es"
+                            locales={[enGbLocale]}
+                            locale="en-gb"
                             headerToolbar={false} // Custom toolbar above
                             events={calendarData}
                             selectable={true}
@@ -766,11 +766,11 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                             {showForm && (
                                 <div className="border-b border-slate-200 p-5 bg-white shrink-0 shadow-sm overflow-y-auto max-h-[75vh]">
                                     <div className="flex items-center justify-between mb-4">
-                                        <h3 className="text-sm font-bold text-slate-800">{isEditing ? 'Editar evento' : 'Crear evento'}</h3>
+                                        <h3 className="text-sm font-bold text-slate-800">{isEditing ? 'Edit event' : 'Create event'}</h3>
                                         <button onClick={() => { setShowForm(false); setDraftEvent(null); }} className="text-slate-400 hover:text-slate-700 p-1 hover:bg-slate-100 rounded-md"><X size={14} /></button>
                                     </div>
                                     <div className="space-y-3">
-                                        <input value={formTitle} onChange={e => setFormTitle(e.target.value)} placeholder="Título del evento *" autoFocus
+                                        <input value={formTitle} onChange={e => setFormTitle(e.target.value)} placeholder="Event title *" autoFocus
                                             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
 
                                         <div className="flex items-center gap-2">
@@ -787,7 +787,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
 
                                         <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer p-1 rounded hover:bg-slate-50 -ml-1">
                                             <input type="checkbox" checked={formAllDay} onChange={e => setFormAllDay(e.target.checked)} className="rounded text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5" />
-                                            Todo el día
+                                            All day
                                         </label>
 
                                         {!formAllDay && (
@@ -803,13 +803,13 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
 
                                         <div className="relative">
                                             <MapPin size={14} className="absolute left-2.5 top-2.5 text-slate-400" />
-                                            <input value={formLocation} onChange={e => setFormLocation(e.target.value)} placeholder="Añadir lugar"
+                                            <input value={formLocation} onChange={e => setFormLocation(e.target.value)} placeholder="Add location"
                                                 className="w-full border border-slate-300 rounded-lg pl-8 pr-3 py-2 text-xs focus:outline-none focus:border-indigo-500" />
                                         </div>
 
                                         <div className="relative">
                                             <LinkIcon size={14} className="absolute left-2.5 top-2.5 text-slate-400" />
-                                            <input value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="Añadir enlace (URL)" type="url"
+                                            <input value={formUrl} onChange={e => setFormUrl(e.target.value)} placeholder="Add link (URL)" type="url"
                                                 className="w-full border border-slate-300 rounded-lg pl-8 pr-3 py-2 text-xs focus:outline-none focus:border-indigo-500" />
                                         </div>
 
@@ -832,7 +832,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                                                         }
                                                         if (e.key === 'Escape') setShowSuggestions(false);
                                                     }}
-                                                    placeholder="Invitar por correo (Enter para añadir)"
+                                                    placeholder="Invite by email (press Enter to add)"
                                                     type="email"
                                                     autoComplete="off"
                                                     className="w-full border border-slate-300 rounded-lg pl-8 pr-3 py-2 text-xs focus:outline-none focus:border-indigo-500"
@@ -897,17 +897,17 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                                                     )}
                                                 </div>
                                                 <span className="text-[12px] font-medium text-slate-700 group-hover:text-slate-900 transition-colors">
-                                                    {isGeneratingMeet ? 'Generando enlace...' : 'Añadir videoconferencia de Google Meet'}
+                                                    {isGeneratingMeet ? 'Creating link...' : 'Add a Google Meet video call'}
                                                 </span>
                                             </button>
                                             {!calendarId && (
                                                 <p className="text-[10px] text-amber-600 mt-1 pl-1">
-                                                    Configura un Calendar ID en ajustes para habilitar esta opción.
+                                                    Set a Calendar ID in Settings to enable this option.
                                                 </p>
                                             )}
                                         </div>
 
-                                        <textarea value={formDesc} onChange={e => setFormDesc(e.target.value)} placeholder="Descripción o notas..." rows={3}
+                                        <textarea value={formDesc} onChange={e => setFormDesc(e.target.value)} placeholder="Description or notes..." rows={3}
                                             className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs resize-none focus:outline-none focus:border-indigo-500" />
 
                                         {/* Color picker */}
@@ -922,7 +922,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                                         <button onClick={handleCreate} disabled={creating || !formTitle || !formDate}
                                             className="w-full flex items-center justify-center gap-2 py-2.5 mt-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors shadow-sm">
                                             {creating ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
-                                            {isEditing ? 'Guardar cambios' : 'Crear evento'}
+                                            {isEditing ? 'Save changes' : 'Create event'}
                                         </button>
                                     </div>
                                 </div>
@@ -939,8 +939,8 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                                         <div className="flex items-center gap-0.5 shrink-0 -mt-1 -mr-2">
                                             {selectedItem.type === 'event' && selectedItem.eventId && (
                                                 <>
-                                                    <button onClick={handleEditClick} className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors" title="Editar"><Pencil size={14} /></button>
-                                                    <button onClick={() => handleDelete(selectedItem.eventId!, selectedItem.gcalEventId)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors" title="Eliminar"><Trash2 size={14} /></button>
+                                                    <button onClick={handleEditClick} className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-colors" title="Edit"><Pencil size={14} /></button>
+                                                    <button onClick={() => handleDelete(selectedItem.eventId!, selectedItem.gcalEventId)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-md transition-colors" title="Delete"><Trash2 size={14} /></button>
                                                 </>
                                             )}
                                             <button onClick={() => setSelectedItem(null)} className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors"><X size={14} /></button>
@@ -950,7 +950,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                                         <p className="text-xs text-slate-600 flex items-center gap-2">
                                             <CalendarDays size={12} className="text-slate-400 mt-0.5 shrink-0" />
                                             <span className="leading-tight">
-                                                {new Date(selectedItem.dateStr + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}
+                                                {new Date(selectedItem.dateStr + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
                                                 {selectedItem.startTime && <span className="font-medium text-slate-800 ml-1">· {selectedItem.startTime}{selectedItem.endTime && ` - ${selectedItem.endTime}`}</span>}
                                             </span>
                                         </p>
@@ -975,7 +975,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                                         {selectedItem.attendees && selectedItem.attendees.length > 0 && (
                                             <div className="pt-2 border-t border-slate-100 mt-3">
                                                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                                                    <Users size={10} /> Invitados ({selectedItem.attendees.length})
+                                                    <Users size={10} /> Guests ({selectedItem.attendees.length})
                                                 </p>
                                                 <div className="flex flex-col gap-1.5">
                                                     {selectedItem.attendees.map((email: string) => (
@@ -993,7 +993,7 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
                                         {selectedItem.type === 'task' && (
                                             <div className="pt-2">
                                                 <Link href={`/${groupId}/tasks`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-md transition-colors">
-                                                    <CheckSquare size={12} /> Ir a la tarea
+                                                    <CheckSquare size={12} /> Go to task
                                                 </Link>
                                             </div>
                                         )}
@@ -1003,20 +1003,20 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
 
                             {/* Upcoming list */}
                             <div className="px-5 pt-4 pb-2 shrink-0 bg-slate-50/50">
-                                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Próximos en agenda</p>
+                                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Coming up</p>
                             </div>
                             <div className="flex-1 overflow-y-auto">
                                 {upcomingPanel.length === 0 ? (
                                     <div className="py-10 flex flex-col items-center justify-center text-slate-400 gap-2">
                                         <CalendarDays size={24} className="opacity-20" />
-                                        <p className="text-xs">Todo despejado</p>
+                                        <p className="text-xs">Nothing scheduled</p>
                                     </div>
                                 ) : (
                                     <ul className="divide-y divide-slate-100">
                                         {upcomingPanel.map(item => {
                                             const d = new Date(item.dateStr + 'T12:00');
                                             const diff = Math.round((d.getTime() - new Date(toYMD(today)).getTime()) / 86400_000);
-                                            const label = diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+                                            const label = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
                                             // Ensure uniqueness if same ID appears due to multiday overlap conceptually (shouldn't happen here but safe key)
                                             return (
@@ -1044,8 +1044,8 @@ export function CalendarView({ groupId, groupName, calendarId, driveSettings, ta
 
                             {/* Legend */}
                             <div className="border-t border-slate-200 px-5 py-3 bg-white shrink-0 flex items-center justify-center gap-6">
-                                <span className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500"><span className="w-2 h-2 rounded-full bg-indigo-500 shadow-[inset_0_1px_1px_rgba(0,0,0,0.1)]" /> Eventos</span>
-                                <span className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500"><span className="w-2 h-2 rounded-full bg-amber-500 shadow-[inset_0_1px_1px_rgba(0,0,0,0.1)]" /> Tareas</span>
+                                <span className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500"><span className="w-2 h-2 rounded-full bg-indigo-500 shadow-[inset_0_1px_1px_rgba(0,0,0,0.1)]" /> Events</span>
+                                <span className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500"><span className="w-2 h-2 rounded-full bg-amber-500 shadow-[inset_0_1px_1px_rgba(0,0,0,0.1)]" /> Tasks</span>
                             </div>
                         </div>
                     )}

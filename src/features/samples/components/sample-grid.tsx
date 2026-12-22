@@ -402,7 +402,7 @@ export function SampleGrid({
                                     onChange={e => setTypeFilter(e.target.value)}
                                     className="pl-9 pr-8 py-2 text-sm border border-slate-200 rounded-lg appearance-none bg-white focus:outline-none focus:border-blue-500 cursor-pointer text-slate-600 font-medium"
                                 >
-                                    <option value="all">Todas las Técnicas</option>
+                                    <option value="all">All techniques</option>
                                     {Array.from(new Set(samples.flatMap(s => s.characterization_types || []))).sort().map(t => (
                                         <option key={t} value={t}>{t}</option>
                                     ))}
@@ -416,10 +416,10 @@ export function SampleGrid({
                         {view === 'characterizations' && charStats.measurements > 0 && (
                             <div className="flex items-center gap-2 ml-1">
                                 <div className="flex items-center gap-1.5 text-blue-600 bg-blue-50/50 px-2.5 py-1 rounded-lg border border-blue-100 text-[11px] font-bold whitespace-nowrap">
-                                    <Hash size={12} /> {charStats.samples} Muestras
+                                    <Hash size={12} /> {charStats.samples} Samples
                                 </div>
                                 <div className="flex items-center gap-1.5 text-purple-600 bg-purple-50/50 px-2.5 py-1 rounded-lg border border-purple-100 text-[11px] font-bold whitespace-nowrap">
-                                    <ClipboardList size={12} /> {charStats.measurements} Mediciones
+                                    <ClipboardList size={12} /> {charStats.measurements} Measurements
                                 </div>
                             </div>
                         )}

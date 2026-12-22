@@ -298,10 +298,10 @@ export function PipelineEditor({ groupId, vaultRoot, h5Path, onFileCreated }: Pi
                             Pipeline Steps
                         </h3>
                         <div className="flex gap-1">
-                            <button onClick={() => setShowTemplates(!showTemplates)} className="p-1.5 hover:bg-slate-200 rounded-md transition-colors" title="Cargar Template">
+                            <button onClick={() => setShowTemplates(!showTemplates)} className="p-1.5 hover:bg-slate-200 rounded-md transition-colors" title="Load template">
                                 <FolderOpen className="w-4 h-4 text-slate-600" />
                             </button>
-                            <button onClick={() => { setSaveNameInput(activeTemplateName || ''); setShowSaveInput(v => !v); }} className="p-1.5 hover:bg-slate-200 rounded-md transition-colors" title="Guardar como nuevo template">
+                            <button onClick={() => { setSaveNameInput(activeTemplateName || ''); setShowSaveInput(v => !v); }} className="p-1.5 hover:bg-slate-200 rounded-md transition-colors" title="Save as a new template">
                                 <Save className="w-4 h-4 text-slate-600" />
                             </button>
                         </div>
@@ -310,12 +310,12 @@ export function PipelineEditor({ groupId, vaultRoot, h5Path, onFileCreated }: Pi
                     {activeTemplateName && (
                         <div className="flex items-center justify-between gap-2 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-1.5">
                             <div>
-                                <div className="text-[9px] font-black uppercase tracking-widest text-indigo-400">Template activo</div>
+                                <div className="text-[9px] font-black uppercase tracking-widest text-indigo-400">Active template</div>
                                 <div className="text-xs font-bold text-indigo-700">{activeTemplateName}</div>
                             </div>
                             {JSON.stringify(savedTemplates[activeTemplateName]) !== JSON.stringify(steps) && (
                                 <button disabled={templateStore.loading || templateStore.saving || !!templateStore.error} onClick={saveTemplateChanges} className="text-[9px] font-bold bg-indigo-600 text-white px-2 py-1 rounded-md hover:bg-indigo-700 transition-colors whitespace-nowrap">
-                                    Guardar Cambios
+                                    Save changes
                                 </button>
                             )}
                         </div>
@@ -328,7 +328,7 @@ export function PipelineEditor({ groupId, vaultRoot, h5Path, onFileCreated }: Pi
                                 value={saveNameInput}
                                 onChange={e => setSaveNameInput(e.target.value)}
                                 onKeyDown={e => { if (e.key === 'Enter') saveTemplate(); if (e.key === 'Escape') setShowSaveInput(false); }}
-                                placeholder="Nombre del template..."
+                                placeholder="Template name..."
                                 className="flex-1 text-xs border border-slate-300 rounded-lg px-2 py-1.5 outline-none focus:ring-2 focus:ring-indigo-400"
                             />
                             <button disabled={templateStore.loading || templateStore.saving || !!templateStore.error} onClick={() => saveTemplate()} className="px-2 py-1 bg-indigo-600 text-white text-xs font-bold rounded-lg hover:bg-indigo-700 transition-colors">

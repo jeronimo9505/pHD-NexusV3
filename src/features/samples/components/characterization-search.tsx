@@ -96,10 +96,10 @@ export function CharacterizationSearch({ samples, search, typeFilter, onSelectSa
                     <table className="w-full border-collapse text-xs">
                         <thead className="bg-slate-50/80 sticky top-0 z-10 border-b border-slate-200">
                             <tr className="text-slate-400 text-[10px] uppercase font-bold text-left">
-                                <th className="px-4 py-3 w-[100px]">Técnica</th>
-                                <th className="px-4 py-3 w-[120px]">Fecha</th>
-                                <th className="px-4 py-3">Resumen de Medición</th>
-                                <th className="px-4 py-3 w-[140px]">Instrumento</th>
+                                <th className="px-4 py-3 w-[100px]">Technique</th>
+                                <th className="px-4 py-3 w-[120px]">Date</th>
+                                <th className="px-4 py-3">Measurement summary</th>
+                                <th className="px-4 py-3 w-[140px]">Instrument</th>
                                 <th className="px-4 py-3 w-[40px]"></th>
                             </tr>
                         </thead>
@@ -135,7 +135,7 @@ export function CharacterizationSearch({ samples, search, typeFilter, onSelectSa
                                                 <button
                                                     onClick={() => onSelectSample(group.sample)}
                                                     className="ml-auto text-slate-400 hover:text-blue-600 p-1 hover:bg-white rounded transition-all shadow-sm border border-transparent hover:border-slate-200"
-                                                    title="Ver detalles de muestra"
+                                                    title="View sample details"
                                                 >
                                                     <ExternalLink size={12} />
                                                 </button>
@@ -195,8 +195,8 @@ export function CharacterizationSearch({ samples, search, typeFilter, onSelectSa
                             <div className="bg-slate-50 h-16 w-16 rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-100">
                                 <FlaskConical className="text-slate-200" size={32} />
                             </div>
-                            <h3 className="text-slate-900 font-bold text-lg">Sin resultados</h3>
-                            <p className="text-slate-500 text-sm max-w-xs mx-auto">No encontramos mediciones que coincidan con los criterios actuales.</p>
+                            <h3 className="text-slate-900 font-bold text-lg">No results</h3>
+                            <p className="text-slate-500 text-sm max-w-xs mx-auto">No measurements match the current filters.</p>
                         </div>
                     )}
                 </div>

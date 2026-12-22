@@ -15,7 +15,7 @@ async function ensureCalendarApi(): Promise<void> {
         try {
             await gapi.client.load(CALENDAR_DISCOVERY_URL);
         } catch (e) {
-            throw new Error("No se pudo cargar la API de Google Calendar. Verifica que esté habilitada en tu proyecto de Google Cloud.");
+            throw new Error("Could not load the Google Calendar API. Check that it is enabled in your Google Cloud project.");
         }
     }
 }

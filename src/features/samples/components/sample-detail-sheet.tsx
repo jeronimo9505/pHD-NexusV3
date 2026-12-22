@@ -545,7 +545,7 @@ export function SampleDetailSheet({
                                     {/* Raman Spectrum Graph */}
                                     {expandedChar!.data.raman_drive_sync?.status === 'pending' && (
                                         <p role="status" className="text-xs text-amber-700 bg-amber-50 p-3 rounded-lg">
-                                            Referencia Google pendiente. Los datos están guardados y se reintentará la subida al conectar Google en desktop.
+                                            Google reference pending. The data is saved and the upload will be retried when Google is connected in the desktop app.
                                         </p>
                                     )}
                                     {expandedChar!.type === 'Raman' && expandedChar!.data.raman_spectrum_file_id && (

@@ -256,7 +256,7 @@ def _fit_pixel_with_priors(args: tuple) -> dict:
             if center_prior_value is None:
                 center_prior_value = peak.get("center")
             
-            # Encontrar el máximo local en y_corr dentro de la región del pico para este espectro
+            # Find the local maximum of y_corr inside the peak region of this spectrum
             local_max_seed = None
             if center_prior_value is not None:
                 search_mask = (x_proc >= (center_prior_value - 15.0)) & (x_proc <= (center_prior_value + 15.0))
@@ -301,8 +301,8 @@ def _fit_pixel_with_priors(args: tuple) -> dict:
                     continue
                 stderr = prior_params[name].get("stderr")
                 scale = abs(float(stderr)) if stderr not in (None, 0) else max(abs(float(prior_value)) * 0.05, 1.0)
-                # Si es un parámetro de posición (center) y la escala es demasiado pequeña (stderr muy bajo),
-                # establecemos un mínimo razonable (por ejemplo, 5.0 cm^-1) para evitar el bloqueo rígido del píxel.
+                # For a position parameter (center) whose scale is too small (very low stderr),
+                # use a reasonable minimum (for example, 5.0 cm^-1) so that the pixel is not locked in place.
                 if "center" in name and scale < 5.0:
                     scale = 5.0
                 penalties.append(np.sqrt(lambda_cluster) * ((local_params[name].value - float(prior_value)) / scale))

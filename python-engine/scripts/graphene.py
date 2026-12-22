@@ -40,7 +40,7 @@ if len(sys.argv) < 2:
 
 h5_path = sys.argv[1]
 
-# --- Leer datos del archivo .h5 ---
+# --- Read data from the .h5 file ---
 with h5py.File(h5_path, 'r') as f:
     wavenumbers = f['/spectrum/wavenumbers'][:]
     intensities_raw = f['/spectrum/intensities'][:]
@@ -75,7 +75,7 @@ except Exception as e:
 # Flip Y axis to match origin='lower' standard if desired (as g4.py did)
 intensities = intensities[::-1, :, :]
 
-# --- Preprocesamiento ---
+# --- Preprocessing ---
 def smooth_spectrum(spectrum):
     wl = 7
     return savgol_filter(spectrum, wl, 3)
@@ -85,7 +85,7 @@ for i in range(n_max):
     for j in range(m_max):
         processed_intensities[i, j, :] = smooth_spectrum(intensities[i, j, :])
 
-# --- Funciones para SNR y máximo ---
+# --- SNR and maximum helpers ---
 def snr_local(spectrum, band_range, noise_ranges):
     idx_band = (wavenumbers >= band_range[0]) & (wavenumbers <= band_range[1])
     peak = np.max(spectrum[idx_band])
@@ -100,7 +100,7 @@ def max_in_range(spectrum, band_range):
     idx = (wavenumbers >= band_range[0]) & (wavenumbers <= band_range[1])
     return np.max(spectrum[idx]) if np.any(idx) else np.nan
 
-# --- Crear mapas ---
+# --- Build maps ---
 # Note: In g4.py map logic was map[y, x] originally but written as map[i, j] where i=m_max. 
 # We fixed it here: map_D will be shape (n_max, m_max)
 map_D = np.zeros((n_max, m_max))
@@ -117,7 +117,7 @@ for i in range(n_max):
         if snr_local(spectrum, TwoD_band, noise_ranges['2D']) >= snr_threshold:
             map_2D[i, j] = max_in_range(spectrum, TwoD_band)
 
-# --- Correlaciones ---
+# --- Correlations ---
 ratio_2D_G = np.zeros_like(map_2D)
 valid_2D_G = (map_2D > 0) & (map_G > 0)
 ratio_2D_G[valid_2D_G] = map_2D[valid_2D_G] / (map_G[valid_2D_G] + epsilon)
@@ -143,7 +143,7 @@ def cmap_white_for_nan(base):
 
 extent = [0, area_size_x, 0, area_size_y]
 
-# --- Visualización ---
+# --- Plots ---
 fig, axs = plt.subplots(2, 3, figsize=(18, 10))
 valid_mean_vals = []
 for arr in (map_D, map_G, map_2D):

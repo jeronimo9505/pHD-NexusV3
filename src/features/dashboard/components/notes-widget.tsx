@@ -60,7 +60,7 @@ export function NotesWidget({ groupId, initialNotes }: { groupId: string, initia
                             <button
                                 onClick={() => handleDelete(note.id)}
                                 className="absolute right-2 top-2 p-1 text-amber-400 opacity-0 group-hover:opacity-100 hover:text-red-500 hover:bg-red-50 rounded transition-all"
-                                title="Eliminar nota"
+                                title="Delete note"
                             >
                                 <Trash2 size={14} />
                             </button>

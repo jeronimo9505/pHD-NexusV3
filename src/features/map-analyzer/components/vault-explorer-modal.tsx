@@ -1117,7 +1117,7 @@ export function VaultExplorerModal({
                                             </div>
                                             <h4 className="text-lg font-black text-slate-900 tracking-tight mb-2 uppercase">{ws.name}</h4>
                                             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-6">
-                                                {ws.files?.length || 0} Maps ÔÇó {format(new Date(ws.updated_at), 'MMM d, yyyy')}
+                                                {ws.files?.length || 0} Maps • {format(new Date(ws.updated_at), 'MMM d, yyyy')}
                                             </p>
                                             
                                             <div className="flex-1 space-y-2 mb-8">

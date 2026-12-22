@@ -87,7 +87,7 @@ export function TaskComments({ taskId, groupId }: TaskCommentsProps) {
                                     <span className="text-sm font-bold text-slate-100">{comment.profile.full_name}</span>
                                     <div className="flex items-center gap-2">
                                         <span className="text-xs text-slate-400">
-                                            {new Date(comment.created_at).toLocaleString('es-ES', {
+                                            {new Date(comment.created_at).toLocaleString('en-GB', {
                                                 day: '2-digit',
                                                 month: 'short',
                                                 hour: '2-digit',

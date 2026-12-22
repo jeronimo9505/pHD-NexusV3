@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-// Carga dinámica de Plotly para evitar errores de SSR en Next.js
+// Plotly only runs in the browser
 const Plot = dynamic(() => import('react-plotly.js'), { 
     ssr: false,
     loading: () => <div className="w-full h-full flex items-center justify-center bg-white text-slate-400">Loading Plotly...</div>
@@ -26,10 +26,10 @@ interface VaultFile {
 }
 
 function cleanRgiFileName(name: string): string {
-    // 1. Quitar extensión .h5
+    // 1. Remove the .h5 extension
     let clean = name.replace(/\.h5$/i, '');
     
-    // 2. Quitar sufijos comunes de RGI y agrupaciones
+    // 2. Remove common RGI and grouping suffixes
     clean = clean.replace(/_grouped_rgi2_.*$/i, '');
     clean = clean.replace(/_grouped_rgi_.*$/i, '');
     clean = clean.replace(/_rgi2_.*$/i, '');
@@ -38,15 +38,15 @@ function cleanRgiFileName(name: string): string {
     clean = clean.replace(/_rgi2$/i, '');
     clean = clean.replace(/_rgi$/i, '');
     
-    // 3. Quitar prefijo de celda (ej. F1C1_)
+    // 3. Remove the cell prefix (e.g. F1C1_)
     clean = clean.replace(/^[A-Z]\d[A-Z]\d_/i, '');
     
-    // 4. Reemplazar guiones y guiones bajos por espacios o '&' para legibilidad
+    // 4. Replace dashes and underscores with spaces or '&'
     clean = clean.replace(/_/g, ' ');
     clean = clean.replace(/\+/g, ' & ');
     clean = clean.replace(/-/g, ' & ');
     
-    // 5. Normalizar espacios
+    // 5. Collapse spaces
     clean = clean.replace(/\s+/g, ' ').trim();
     
     return clean || name;
@@ -792,7 +792,7 @@ export function ComparisonView({
                 textposition: 'top right',
                 textfont: { size: 10, color: '#1e293b', weight: 'bold', family: 'Inter, sans-serif' },
                 hovertemplate: `<b>%{text}</b><br>` +
-                    `Láser: ${s.detectedLaser} nm<br>` +
+                    `Laser: ${s.detectedLaser} nm<br>` +
                     `Pos(G): %{x:.2f} ± ${s.stdG.toFixed(2)} cm⁻¹<br>` +
                     `Pos(2D): %{y:.2f} ± ${s.std2D.toFixed(2)} cm⁻¹<br>` +
                     `Est. Strain: ${(s.strain * 100).toFixed(3)}%<br>` +
@@ -1122,16 +1122,16 @@ export function ComparisonView({
                     }))
                 })
             });
-            if (!res.ok) throw new Error("Fallo al obtener análisis del motor científico");
+            if (!res.ok) throw new Error("The science engine could not run the analysis");
             const data = await res.json();
             if (data.success) {
                 setAnalysisData(data);
                 setShowAnalysis(true);
             } else {
-                throw new Error(data.message || "Error en el análisis de picos");
+                throw new Error(data.message || "The peak analysis failed");
             }
         } catch (err: any) {
-            setError(err.message || "Error ejecutando el análisis de bandas");
+            setError(err.message || "The band analysis failed");
         } finally {
             setAnalyzing(false);
         }
@@ -1141,33 +1141,33 @@ export function ComparisonView({
         if (!analysisData) return;
         
         let content = `============================================================\n`;
-        content += `REPORT DE ANÁLISIS DE BANDAS R6G Y RSD%\n`;
-        content += `Generado el: ${new Date().toLocaleString()}\n`;
+        content += `R6G BAND AND RSD% ANALYSIS REPORT\n`;
+        content += `Generated: ${new Date().toLocaleString()}\n`;
         content += `Vault Root: ${vaultRoot}\n`;
         content += `============================================================\n\n`;
         
-        content += `1. ESTADÍSTICAS AGRUPADAS POR TIPO DE SUSTRATO / GRUPO\n`;
+        content += `1. STATISTICS BY SUBSTRATE TYPE / GROUP\n`;
         content += `------------------------------------------------------------\n`;
         Object.entries(analysisData.groups).forEach(([gName, gData]: [string, any]) => {
-            content += `Grupo: ${gName}\n`;
+            content += `Group: ${gName}\n`;
             Object.entries(gData).forEach(([pk, pkData]: [string, any]) => {
-                content += `  Banda ~${pk} cm-1 (n=${pkData.count} espectros):\n`;
-                content += `    Posición Media:  ${pkData.mean_pos.toFixed(4)} ± ${pkData.std_pos.toFixed(4)} cm-1 (RSD% = ${pkData.rsd_pos.toFixed(4)}%)\n`;
-                content += `    Intensidad Media: ${pkData.mean_int.toFixed(1)} ± ${pkData.std_int.toFixed(1)} a.u. (RSD% = ${pkData.rsd_int.toFixed(2)}%)\n`;
+                content += `  Band ~${pk} cm-1 (n=${pkData.count} spectra):\n`;
+                content += `    Mean position:  ${pkData.mean_pos.toFixed(4)} ± ${pkData.std_pos.toFixed(4)} cm-1 (RSD% = ${pkData.rsd_pos.toFixed(4)}%)\n`;
+                content += `    Mean intensity: ${pkData.mean_int.toFixed(1)} ± ${pkData.std_int.toFixed(1)} a.u. (RSD% = ${pkData.rsd_int.toFixed(2)}%)\n`;
             });
             content += `\n`;
         });
         
-        content += `2. DETALLE DE ESTADÍSTICAS POR ARCHIVO / SPOT\n`;
+        content += `2. STATISTICS BY FILE / SPOT\n`;
         content += `------------------------------------------------------------\n`;
         analysisData.files.forEach((file: any) => {
-            content += `Archivo: ${file.name}\n`;
-            content += `Grupo: ${file.group}\n`;
-            content += `Resolución (Paso): ${file.resolution.toFixed(4)} cm-1 | N Espectros: ${file.n_spectra}\n`;
+            content += `File: ${file.name}\n`;
+            content += `Group: ${file.group}\n`;
+            content += `Resolution (step): ${file.resolution.toFixed(4)} cm-1 | N spectra: ${file.n_spectra}\n`;
             Object.entries(file.peaks).forEach(([pk, pkData]: [string, any]) => {
-                content += `  Banda ~${pk} cm-1:\n`;
-                content += `    Posición Media:  ${pkData.mean_pos.toFixed(4)} ± ${pkData.std_pos.toFixed(4)} cm-1 (RSD% = ${pkData.rsd_pos.toFixed(4)}%)\n`;
-                content += `    Intensidad Media: ${pkData.mean_int.toFixed(1)} ± ${pkData.std_int.toFixed(1)} a.u. (RSD% = ${pkData.rsd_int.toFixed(2)}%)\n`;
+                content += `  Band ~${pk} cm-1:\n`;
+                content += `    Mean position:  ${pkData.mean_pos.toFixed(4)} ± ${pkData.std_pos.toFixed(4)} cm-1 (RSD% = ${pkData.rsd_pos.toFixed(4)}%)\n`;
+                content += `    Mean intensity: ${pkData.mean_int.toFixed(1)} ± ${pkData.std_int.toFixed(1)} a.u. (RSD% = ${pkData.rsd_int.toFixed(2)}%)\n`;
             });
             content += `\n`;
         });
@@ -1176,7 +1176,7 @@ export function ComparisonView({
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `Reporte_Analisis_R6G_RSD_${new Date().toISOString().slice(0, 10)}.txt`;
+        link.download = `R6G_RSD_Analysis_Report_${new Date().toISOString().slice(0, 10)}.txt`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -1317,14 +1317,14 @@ export function ComparisonView({
                     <div className="flex items-center gap-6">
                         {/* Normalization Selector */}
                         <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Normalización:</span>
+                            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Normalization:</span>
                             <div className="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200/60">
                                 {(
                                     [
-                                        { id: 'none', label: 'Ninguno', disabled: false },
-                                        { id: 'max', label: 'Máximo', disabled: false },
+                                        { id: 'none', label: 'None', disabled: false },
+                                        { id: 'max', label: 'Maximum', disabled: false },
                                         { id: 'snv', label: 'SNV', disabled: false },
-                                        { id: 'dose', label: 'Dosis (Pendiente)', disabled: true }
+                                        { id: 'dose', label: 'Dose (coming soon)', disabled: true }
                                     ] as { id: 'none' | 'max' | 'snv' | 'dose'; label: string; disabled: boolean }[]
                                 ).map((opt) => (
                                     <button
@@ -1340,7 +1340,7 @@ export function ComparisonView({
                                                 ? "text-slate-350 cursor-not-allowed opacity-50"
                                                 : "text-slate-500 hover:text-slate-700"
                                         )}
-                                        title={opt.disabled ? "Próximamente" : undefined}
+                                        title={opt.disabled ? "Coming soon" : undefined}
                                     >
                                         {opt.label}
                                     </button>
@@ -1386,7 +1386,7 @@ export function ComparisonView({
                                     className="w-4 h-4 rounded bg-slate-900 border-slate-300 accent-indigo-600 cursor-pointer"
                                 />
                                 <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                                    Ver todos los espectros
+                                    Show all spectra
                                     {totalActiveSpectra > 0 && (
                                         <span className="bg-indigo-50 text-indigo-600 text-[10px] px-1.5 py-0.5 rounded-full font-black">
                                             {totalActiveSpectra} ss.
@@ -1406,18 +1406,18 @@ export function ComparisonView({
                             onClick={runR6GAnalysis}
                             disabled={analyzing}
                             className="px-4 py-1.5 bg-violet-600 hover:bg-violet-750 text-white rounded-lg text-xs font-bold transition-colors shadow-md flex items-center gap-1.5"
-                            title="Analizar posición e intensidad de las bandas de rodamina y calcular RSD%"
+                            title="Analyze the position and intensity of the rhodamine bands and calculate RSD%"
                         >
                             {analyzing ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
-                            Analizar R6G (RSD%)
+                            Analyze R6G (RSD%)
                         </button>
                         <button
                             onClick={downloadTxtSpectra}
                             className="px-4 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-200 rounded-lg text-xs font-bold transition-colors shadow-sm flex items-center gap-1.5"
-                            title="Descargar todos los espectros en un archivo de texto tabulado"
+                            title="Download all spectra as a tab-separated text file"
                         >
                             <Download size={14} />
-                            Descargar .txt
+                            Download .txt
                         </button>
                     </div>
                 </div>
@@ -1531,7 +1531,7 @@ export function ComparisonView({
                     
                     <div className="absolute bottom-2 left-6 text-[10px] text-slate-400 font-medium flex items-center gap-2 select-none">
                         <Info size={12} />
-                        <span>Usa la barra de herramientas superior para hacer Zoom, Pan (Mano), o descargar como imagen. El cuadro de información muestra las intensidades en Raman Intensity (a.u.) ordenadas de mayor a menor.</span>
+                        <span>Use the toolbar above to zoom, pan or download the image. The tooltip lists the Raman intensities (a.u.) from highest to lowest.</span>
                     </div>
                 </div>
             ) : (
@@ -1581,7 +1581,7 @@ export function ComparisonView({
                             
                             {/* Laser wavelength selector (multi-select) */}
                             <div className="pt-2 border-t border-slate-200/60">
-                                <label className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Líneas de Referencia del Láser (Origen O)</label>
+                                <label className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Laser reference lines (origin O)</label>
                                 <div className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200/40">
                                     {(['532', '632.8', '785'] as const).map((wl) => {
                                         const isActive = visibleLasers[wl];
@@ -1698,29 +1698,29 @@ export function ComparisonView({
                         <div className="p-3.5 border-t border-slate-150 bg-slate-50/50 space-y-2.5 shrink-0">
                             <h5 className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5 select-none">
                                 <Info size={12} className="text-slate-400" />
-                                Guía de Interpretación G-2D
+                                G-2D interpretation guide
                             </h5>
                             <div className="space-y-2 text-[10px] leading-relaxed text-slate-600">
                                 <div className="flex items-start gap-2">
                                     <div className="w-1.5 h-1.5 rounded-full bg-blue-600 mt-1.5 shrink-0" />
                                     <div>
-                                        <span className="font-bold text-slate-700">Línea Azul (ε = 0, pendiente 0.7):</span>
-                                        <p className="text-[9px] text-slate-500 mt-0.5">Dirección de dopaje puro. Desplazamientos hacia arriba/derecha indican mayor concentración de carga (dopaje n &gt; 0).</p>
+                                        <span className="font-bold text-slate-700">Blue line (ε = 0, slope 0.7):</span>
+                                        <p className="text-[9px] text-slate-500 mt-0.5">Pure doping direction. Shifts up and to the right indicate a higher carrier concentration (doping n &gt; 0).</p>
                                     </div>
                                 </div>
                                 <div className="flex items-start gap-2">
                                     <div className="w-1.5 h-1.5 rounded-full bg-slate-500 mt-1.5 shrink-0" />
                                     <div>
-                                        <span className="font-bold text-slate-700">Línea Negra (n = 0, pendiente 2.2):</span>
-                                        <p className="text-[9px] text-slate-500 mt-0.5">Dirección de deformación mecánica pura:</p>
+                                        <span className="font-bold text-slate-700">Black line (n = 0, slope 2.2):</span>
+                                        <p className="text-[9px] text-slate-500 mt-0.5">Pure mechanical strain direction:</p>
                                         <ul className="list-disc list-inside mt-0.5 ml-1 text-[8.5px] text-slate-500 space-y-0.5">
-                                            <li><span className="font-bold text-slate-600">Arriba-Derecha (ε &lt; 0):</span> Compresión mecánica residual.</li>
-                                            <li><span className="font-bold text-slate-600">Abajo-Izquierda (ε &gt; 0):</span> Tensión mecánica (Tracción).</li>
+                                            <li><span className="font-bold text-slate-600">Up-right (ε &lt; 0):</span> Residual compressive strain.</li>
+                                            <li><span className="font-bold text-slate-600">Down-left (ε &gt; 0):</span> Tensile strain.</li>
                                         </ul>
                                     </div>
                                 </div>
                                 <div className="bg-white border border-slate-200/80 rounded-lg p-2 mt-2 shadow-sm text-[8.5px] italic text-slate-400 font-medium select-none">
-                                    Punto de origen: grafeno suspendido prístino a (1582.0, 2676.9) cm⁻¹.
+                                    Origin: pristine suspended graphene at (1582.0, 2676.9) cm⁻¹.
                                 </div>
                             </div>
                         </div>
@@ -1735,7 +1735,7 @@ export function ComparisonView({
                             <div className="flex items-center gap-2">
                                 <Sparkles className="text-violet-600 animate-pulse" size={18} />
                                 <h3 className="text-sm font-black text-slate-800 uppercase tracking-wider">
-                                    Análisis de Bandas R6G e Uniformidad RSD%
+                                    R6G band analysis and RSD% uniformity
                                 </h3>
                             </div>
                             <button 
@@ -1752,31 +1752,31 @@ export function ComparisonView({
                             <div className="p-4 bg-violet-50/60 border border-violet-100 rounded-xl flex gap-3 text-xs text-violet-850">
                                 <Info size={16} className="text-violet-600 shrink-0 mt-0.5" />
                                 <div className="space-y-1.5 leading-relaxed">
-                                    <p className="font-bold">Información del Ajuste de Picos:</p>
+                                    <p className="font-bold">About the peak fit:</p>
                                     <p>
-                                        Se analizó la posición e intensidad neta de los picos en cada espectro individual ajustando una función <strong>Lorentziana</strong> en los rangos <strong>[595 - 625] cm⁻¹</strong> y <strong>[755 - 790] cm⁻¹</strong>. El paso espectral (resolución) y las desviaciones se calculan sobre el conjunto de espectros de cada mapa.
+                                        The net position and intensity of the peaks were analyzed in each spectrum by fitting a <strong>Lorentzian</strong> function in the ranges <strong>[595 - 625] cm⁻¹</strong> and <strong>[755 - 790] cm⁻¹</strong>. The spectral step (resolution) and the deviations are calculated over all the spectra of each map.
                                     </p>
                                 </div>
                             </div>
 
-                            {/* Tabla General */}
+                            {/* Summary table */}
                             <div className="space-y-3">
                                 <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest">
-                                    Tabla General de Estadísticas de Picos
+                                    Peak statistics
                                 </h4>
                                 <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm bg-white overflow-x-auto">
                                     <table className="w-full text-left border-collapse text-xs min-w-[800px]">
                                         <thead>
                                             <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold">
-                                                <th className="p-3">Muestra / Archivo</th>
-                                                <th className="p-3">Grupo / Sustrato</th>
-                                                <th className="p-3 text-center">Banda</th>
-                                                <th className="p-3 text-center">Resolución</th>
-                                                <th className="p-3 text-center">Nº Espectros</th>
-                                                <th className="p-3">Posición Media (cm⁻¹)</th>
-                                                <th className="p-3 text-center">RSD% Posición</th>
-                                                <th className="p-3">Intensidad Media (a.u.)</th>
-                                                <th className="p-3 text-center">RSD% Intensidad</th>
+                                                <th className="p-3">Sample / File</th>
+                                                <th className="p-3">Group / Substrate</th>
+                                                <th className="p-3 text-center">Band</th>
+                                                <th className="p-3 text-center">Resolution</th>
+                                                <th className="p-3 text-center">Spectra</th>
+                                                <th className="p-3">Mean position (cm⁻¹)</th>
+                                                <th className="p-3 text-center">Position RSD%</th>
+                                                <th className="p-3">Mean intensity (a.u.)</th>
+                                                <th className="p-3 text-center">Intensity RSD%</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 font-medium">
@@ -1834,7 +1834,7 @@ export function ComparisonView({
                         {/* Modal Footer */}
                         <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
                             <span className="text-[10px] text-slate-400 font-bold">
-                                PhD Nexus Core Science Engine • Ajuste Lorentziano de Picos
+                                PhD Nexus Core Science Engine • Lorentzian peak fit
                             </span>
                             <div className="flex gap-2">
                                 <button
@@ -1842,13 +1842,13 @@ export function ComparisonView({
                                     className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold transition-colors shadow-sm flex items-center gap-1.5"
                                 >
                                     <Download size={14} />
-                                    Descargar Reporte .txt
+                                    Download report .txt
                                 </button>
                                 <button
                                     onClick={() => setShowAnalysis(false)}
                                     className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors shadow-md"
                                 >
-                                    Cerrar
+                                    Close
                                 </button>
                             </div>
                         </div>

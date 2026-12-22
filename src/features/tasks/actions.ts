@@ -148,7 +148,6 @@ export async function createTaskAction(prevState: any, formData: FormData) {
     }
 
     // 2. Insert Assignees (Auto-assign creator if nothing else selected, or explicitly selected)
-    // "uno o más, por default primero siempre quien crea la tarea"
     // We'll interpret this as: Always add creator, OR ensure creator is in the list?
     // User says "one or more, by default first always who creates".
     // Let's add the creator to assignee_ids if not already there.
