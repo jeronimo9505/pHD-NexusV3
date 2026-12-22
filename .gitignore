@@ -55,3 +55,6 @@ Nueva carpeta/
 .gemini/
 scratch/test_vault/
 *.h5
+
+# TypeScript build cache
+*.tsbuildinfo
