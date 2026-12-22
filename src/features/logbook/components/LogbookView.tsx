@@ -253,6 +253,8 @@ export default function LogbookView({ groupId, userId, initialEntries, initialTa
     const ITEMS_PER_PAGE = 50;
     const bottomRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
+    const olderEdgeRef = useRef<HTMLDivElement>(null);
+    const newerEdgeRef = useRef<HTMLDivElement>(null);
     const pendingJumpDateRef = useRef<string | null>(null);
     // What the next change of the list does to the scroll position.
     const scrollIntentRef = useRef<'bottom' | 'prepend' | null>('bottom');
@@ -357,17 +359,23 @@ export default function LogbookView({ groupId, userId, initialEntries, initialTa
 
     // Days and tags of the whole logbook, including entries that are not loaded.
     const fetchLibraryIndex = async () => {
-        const { data } = await (supabase as any)
-            .from('logbook_entries')
-            .select('created_at, parent_id, tags')
-            .eq('group_id', groupId)
-            .order('created_at', { ascending: false });
-        
-        if (data) {
-            const rows = data as { created_at: string; parent_id: string | null; tags: string[] | null }[];
-            setAllActiveDates([...new Set(rows.filter(e => !e.parent_id).map(e => format(parseISO(e.created_at), 'yyyy-MM-dd')))]);
-            setAllTags([...new Set(rows.flatMap(e => e.tags ?? []))].sort());
+        // The API returns at most 1000 rows per request.
+        const PAGE = 1000;
+        const rows: { created_at: string; parent_id: string | null; tags: string[] | null }[] = [];
+        for (let from = 0; ; from += PAGE) {
+            const { data, error } = await (supabase as any)
+                .from('logbook_entries')
+                .select('created_at, parent_id, tags')
+                .eq('group_id', groupId)
+                .order('created_at', { ascending: false })
+                .order('id')
+                .range(from, from + PAGE - 1);
+            if (error || !data) return; // Keep the previous index instead of a partial one.
+            rows.push(...data);
+            if (data.length < PAGE) break;
         }
+        setAllActiveDates([...new Set(rows.filter(e => !e.parent_id).map(e => format(parseISO(e.created_at), 'yyyy-MM-dd')))]);
+        setAllTags([...new Set(rows.flatMap(e => e.tags ?? []))].sort());
     };
 
     const fetchEntries = async (isInitial = true, jumpDate?: string, direction: 'up' | 'down' = 'up') => {
@@ -490,6 +498,21 @@ export default function LogbookView({ groupId, userId, initialEntries, initialTa
         const timer = setTimeout(() => fetchEntries(false, undefined, hasMoreDown ? 'down' : 'up'), 300);
         return () => clearTimeout(timer);
     }, [isSearchingMore, isLoadingMore, hasMoreDown, entries]);
+
+    // --- CHAT-LIKE HISTORY: load the next page shortly before its edge is reached ---
+    useEffect(() => {
+        const list = scrollRef.current;
+        if (!list || viewMode !== 'timeline' || isFiltering || !isReady || isLoadingMore || loadFailed) return;
+        const observer = new IntersectionObserver(changes => {
+            const reached = changes.filter(change => change.isIntersecting).map(change => change.target);
+            if (!reached.length || pendingJumpDateRef.current) return;
+            observer.disconnect(); // One page at a time; the next render observes again.
+            fetchEntries(false, undefined, reached.includes(newerEdgeRef.current!) ? 'down' : 'up');
+        }, { root: list, rootMargin: '600px 0px' });
+        if (olderEdgeRef.current) observer.observe(olderEdgeRef.current);
+        if (newerEdgeRef.current) observer.observe(newerEdgeRef.current);
+        return () => observer.disconnect();
+    }, [viewMode, isFiltering, isReady, isLoadingMore, loadFailed, hasMore, hasMoreDown, entries]);
 
     useEffect(() => {
         const closeOnEscape = (e: KeyboardEvent) => {
@@ -900,9 +923,9 @@ export default function LogbookView({ groupId, userId, initialEntries, initialTa
                     {viewMode === 'timeline' ? (
                         <div className="max-w-6xl mx-auto space-y-12">
                             {hasMore && (
-                                <div className="flex justify-center pb-4">
+                                <div ref={olderEdgeRef} className="flex justify-center pb-4">
                                     <button onClick={() => fetchEntries(false, undefined, 'up')} disabled={isLoadingMore} className="px-8 py-3 bg-white/[0.03] border border-white/10 text-white/30 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] hover:bg-white/[0.05] hover:text-white transition-all disabled:opacity-50 flex items-center gap-3">
-                                        {isLoadingMore ? <Loader2 className="animate-spin" size={16} /> : "Load Previous Scientific Records"}
+                                        {isLoadingMore ? <Loader2 className="animate-spin" size={16} /> : loadFailed ? "Retry" : "Load Older Entries"}
                                     </button>
                                 </div>
                             )}
@@ -940,9 +963,9 @@ export default function LogbookView({ groupId, userId, initialEntries, initialTa
                             ))}
                             
                             {hasMoreDown && (
-                                <div className="flex justify-center py-4">
+                                <div ref={newerEdgeRef} className="flex justify-center py-4">
                                     <button onClick={() => fetchEntries(false, undefined, 'down')} disabled={isLoadingMore} className="px-6 py-2 bg-blue-600/10 border border-blue-500/20 text-blue-400 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-blue-600/20 transition-all disabled:opacity-50">
-                                        {isLoadingMore ? <Loader2 className="animate-spin" size={14} /> : "Load Newer Entries"}
+                                        {isLoadingMore ? <Loader2 className="animate-spin" size={14} /> : loadFailed ? "Retry" : "Load Newer Entries"}
                                     </button>
                                 </div>
                             )}
