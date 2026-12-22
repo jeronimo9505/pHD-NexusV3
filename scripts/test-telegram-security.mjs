@@ -27,7 +27,7 @@ function route(kind,{signedIn=true,member=true,entry=true,deleted=true,failTeleg
     }};
     const context={exports:{},Response,Headers,FormData,URL,console:{error:(...args)=>logs.push(args)},process:{env:{TELEGRAM_BOT_TOKEN:fakeToken,TELEGRAM_CHAT_ID:'chat'}},
         fetch:async(url)=>{calls.push(url);if(failTelegram)throw new Error('Request failed '+url);return new Response(JSON.stringify({ok:true,result:{message_id:10,file_path:'photos/photo.jpg'}}),{status:200,headers:{'content-type':'application/json'}});},
-        require(name){if(name==='next/server')return{NextResponse};if(name==='@/lib/supabase/server')return{createClient:async()=>client,getUser:async()=>signedIn?{id:'user'}:null};throw new Error(name);}};
+        require(name){if(name==='next/server')return{NextResponse};if(name==='@/lib/supabase/server')return{createClient:async()=>client,getUser:async()=>signedIn?{id:'user'}:null};if(name==='@/features/logbook/text')return{parseTags:()=>[],parseLinks:()=>[]};throw new Error(name);}};
     const compiled=ts.transpileModule(fs.readFileSync(`src/app/api/logbook/${kind}/route.ts`,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
     vm.runInNewContext(compiled,context);
     return {...context.exports,calls,logs,filters};

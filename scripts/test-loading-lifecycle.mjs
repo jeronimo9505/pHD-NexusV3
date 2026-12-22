@@ -52,7 +52,10 @@ const entryStart = logbook.indexOf('    const fetchEntries = async');
 const entryEnd = logbook.indexOf('    const fetchTasks = async', entryStart);
 assert.ok(entryStart >= 0 && entryEnd > entryStart);
 const { logbookHarness } = load(`export function logbookHarness(response: any) {
-    const groupId = 'test-group', entries: any[] = [], ITEMS_PER_PAGE = 50;
+    const groupId = 'test-group', ITEMS_PER_PAGE = 50, hasMoreDown = false;
+    const cursorRef = { current: { oldest: '', newest: '' } }, scrollIntentRef = { current: null as any }, heightBeforePrependRef = { current: 0 };
+    const scrollRef = { current: null as any }, pendingJumpDateRef = { current: null as any }, setLoadFailed = () => {};
+    const endOfLocalDay = (day: string) => day, mergeEntries = (a: any[], b: any[]) => [...a, ...b];
     const state = { loading: true, ready: false, entries: [] as any[], errors: 0 };
     const chain: any = { then: (resolve: any, reject: any) => Promise.resolve(response).then(resolve, reject) };
     for (const method of ['select', 'eq', 'limit', 'lte', 'lt', 'gt', 'order']) chain[method] = () => chain;

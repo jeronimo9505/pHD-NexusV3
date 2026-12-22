@@ -1,21 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, getUser } from "@/lib/supabase/server";
+import { parseLinks, parseTags } from "@/features/logbook/text";
 
-// Inline tag/link parsers (mirrors Edge Function logic)
-function parseTags(text: string): string[] {
-    const matches = text.match(/#[\w\u00C0-\u017F]+/g) || [];
-    return [...new Set(matches.map(t => t.slice(1).toLowerCase()))];
-}
-
-function parseLinks(text: string): Array<{ type: string; ref: string; label: string }> {
-    const re = /\[(muestra|tarea|reporte|sample|task|report):([\w-]+)\]/gi;
-    const links: Array<{ type: string; ref: string; label: string }> = [];
-    let m;
-    while ((m = re.exec(text)) !== null) {
-        links.push({ type: m[1].toLowerCase(), ref: m[2], label: `${m[1]}: ${m[2]}` });
-    }
-    return links;
-}
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // Telegram sendPhoto limit
+const CAPTION_LIMIT = 1024;
+const MESSAGE_LIMIT = 4096;
 
 export async function POST(req: NextRequest) {
     const user = await getUser();
@@ -53,215 +42,135 @@ export async function POST(req: NextRequest) {
         .select('id').eq('group_id', groupId).eq('user_id', user.id).eq('status', 'active').maybeSingle();
     if (membershipError || !membership) return NextResponse.json({ error: 'Active group membership required' }, { status: 403 });
 
-    // Get user profile
-    const { data: profile } = await supabase
-        .from("profiles")
-        .select("id, default_group_id")
-        .eq("id", user.id)
-        .single();
-
-    if (!profile) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
-
-    const tags = parseTags(text);
-    const links = parseLinks(text);
-
-    // --- AUTOMATIC TASK CREATION LOGIC ---
-    let createdTaskId: string | null = null;
-    const isTaskCommand = text.trim().startsWith('..');
-
-    if (isTaskCommand) {
-        try {
-            const cleanText = text.trim().slice(2).trim(); // Remove '..'
-            
-            // Priority detection
-            let priority: 'low' | 'medium' | 'high' = 'medium';
-            const lowerText = text.toLowerCase();
-            if (lowerText.includes('#urgente') || lowerText.includes('#alta') || lowerText.includes('#high')) {
-                priority = 'high';
-            } else if (lowerText.includes('#baja') || lowerText.includes('#low')) {
-                priority = 'low';
-            }
-
-            // Remove priority tags from title to keep it clean
-            const title = cleanText
-                .replace(/#urgente|#alta|#high|#baja|#low/gi, '')
-                .trim() || "Untitled Task from Logbook";
-
-            const { data: newTask, error: taskError } = await supabase
-                .from('tasks')
-                .insert({
-                    group_id: groupId,
-                    title: title,
-                    description: `Created via Logbook command: "${text.trim()}"`,
-                    status: 'todo',
-                    priority: priority,
-                    created_by: user.id,
-                    subtasks: []
-                })
-                .select('id')
-                .single();
-
-            if (taskError) {
-                console.error("Task creation error:", taskError);
-            } else if (newTask) {
-                createdTaskId = newTask.id;
-                // Add assignee (default to creator)
-                await supabase.from('task_assignees').insert({
-                    task_id: createdTaskId,
-                    user_id: user.id
-                });
-            }
-        } catch (err) {
-            console.error("Task processing error:", err);
-        }
-    }
-
-    const cleanLogbookText = isTaskCommand ? text.trim().slice(2).trim() : text.trim();
-
-    // --- TELEGRAM PHOTO UPLOAD FIRST ---
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
     const chatId = process.env.TELEGRAM_CHAT_ID;
+    if (imageFile) {
+        if (!botToken || !chatId) return NextResponse.json({ error: "Image uploads are not configured" }, { status: 503 });
+        if (imageFile.size > MAX_PHOTO_BYTES) return NextResponse.json({ error: "Images must be 10 MB or smaller" }, { status: 413 });
+    }
 
+    let parentTelegramId: number | null = null;
+    if (parentId) {
+        const { data: parent } = await (supabase as any)
+            .from("logbook_entries")
+            .select("id, telegram_message_id")
+            .eq("id", parentId)
+            .eq("group_id", groupId)
+            .maybeSingle();
+        if (!parent) return NextResponse.json({ error: "The entry you are replying to no longer exists" }, { status: 404 });
+        parentTelegramId = parent.telegram_message_id ?? null;
+    }
+
+    const trimmedText = text.trim();
+    const isTaskCommand = trimmedText.startsWith("..");
+    const content = isTaskCommand ? trimmedText.slice(2).trim() : trimmedText;
+    // Plain text on purpose: notes such as SiO_2 are not valid Telegram Markdown.
+    const telegramText = parentId ? trimmedText : `📓 Logbook (web)\n\n${trimmedText}`;
+
+    // Telegram stores the image, so nothing is saved unless the upload worked.
     let telegramMessageId: number | null = null;
-    let mediaFiles: any[] = [];
-
-    if (imageFile && botToken && chatId) {
+    let mediaFiles: Array<{ type: "image"; telegram_file_id: string }> = [];
+    if (imageFile) {
         try {
-            const tgFormData = new FormData();
-            tgFormData.append('chat_id', chatId);
-            tgFormData.append('caption', parentId ? text.trim() : `📓 *Bitácora (web)*\n\n${text.trim()}`);
-            tgFormData.append('parse_mode', 'Markdown');
-            
-            // Append file
-            tgFormData.append('photo', imageFile);
+            const form = new FormData();
+            form.append("chat_id", chatId!);
+            form.append("caption", telegramText.slice(0, CAPTION_LIMIT));
+            form.append("photo", imageFile);
+            if (parentTelegramId) form.append("reply_to_message_id", String(parentTelegramId));
 
-            if (parentId) {
-                const { data: parent } = await (supabase as any)
-                    .from("logbook_entries")
-                    .select("telegram_message_id")
-                    .eq("id", parentId)
-                    .eq("group_id", groupId)
-                    .single();
-                
-                if (parent?.telegram_message_id) {
-                    tgFormData.append('reply_to_message_id', parent.telegram_message_id.toString());
-                }
-            }
-
-            const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-                method: "POST",
-                body: tgFormData
-            });
-
-            if (tgRes.ok) {
-                const tgData = await tgRes.json();
-                telegramMessageId = tgData.result?.message_id || null;
-                const photoArray = tgData.result?.photo;
-                if (photoArray && photoArray.length > 0) {
-                    const fileId = photoArray[photoArray.length - 1].file_id;
-                    mediaFiles = [{
-                        type: 'image',
-                        telegram_file_id: fileId
-                    }];
-                }
+            const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, { method: "POST", body: form });
+            const photos = tgRes.ok ? (await tgRes.json()).result : null;
+            const fileId = photos?.photo?.at(-1)?.file_id;
+            if (fileId) {
+                telegramMessageId = photos.message_id ?? null;
+                mediaFiles = [{ type: "image", telegram_file_id: fileId }];
             } else {
                 console.error("Telegram sendPhoto failed", { status: tgRes.status });
             }
         } catch {
             console.error("Telegram image upload failed; credential-bearing request details omitted");
         }
+        if (!mediaFiles.length) {
+            return NextResponse.json({ error: "The image could not be uploaded. Nothing was saved." }, { status: 502 });
+        }
     }
 
-    // 1. Save to DB directly
-    const insertData: any = {
-        group_id: groupId,
-        user_id: user.id,
-        content: cleanLogbookText,
-        entry_type: isTaskCommand ? "task_command" : "text",
-        media_files: mediaFiles,
-        tags,
-        links,
-        source: "web",
-        parent_id: parentId || null,
-        metadata: createdTaskId ? { task_id: createdTaskId } : null
-    };
-
-    if (telegramMessageId) {
-        insertData.telegram_message_id = telegramMessageId;
-        if (chatId) {
-            insertData.telegram_chat_id = chatId;
+    let taskId: string | null = null;
+    if (isTaskCommand) {
+        const priority = /#(urgente|alta|high)/i.test(text) ? "high" : /#(baja|low)/i.test(text) ? "low" : "medium";
+        const { data: task, error: taskError } = await supabase
+            .from("tasks")
+            .insert({
+                group_id: groupId,
+                title: content.replace(/#urgente|#alta|#high|#baja|#low/gi, "").trim() || "Untitled Task from Logbook",
+                description: `Created via Logbook command: "${trimmedText}"`,
+                status: "todo",
+                priority,
+                created_by: user.id,
+                subtasks: [],
+            })
+            .select("id")
+            .single();
+        if (taskError || !task) {
+            console.error("Task creation error:", taskError?.message);
+            return NextResponse.json({ error: "The task could not be created. Nothing was saved." }, { status: 500 });
         }
+        taskId = task.id;
+        const { error: assigneeError } = await supabase.from("task_assignees").insert({ task_id: task.id, user_id: user.id });
+        if (assigneeError) console.error("Task assignment error:", assigneeError.message);
     }
 
     const { data: entry, error: dbError } = await (supabase as any)
         .from("logbook_entries")
-        .insert(insertData)
+        .insert({
+            group_id: groupId,
+            user_id: user.id,
+            content,
+            entry_type: isTaskCommand ? "task_command" : mediaFiles.length ? (content ? "mixed" : "image") : "text",
+            media_files: mediaFiles,
+            tags: parseTags(text),
+            links: parseLinks(text),
+            source: "web",
+            parent_id: parentId || null,
+            metadata: taskId ? { task_id: taskId } : null,
+            ...(telegramMessageId ? { telegram_message_id: telegramMessageId, telegram_chat_id: chatId } : {}),
+        })
         .select()
         .single();
-
     if (dbError) {
-        console.error("DB insert error:", dbError);
-        // Try one more time without metadata if it failed
-        if (insertData.metadata) {
-            const { data: retryEntry, error: retryError } = await (supabase as any)
-                .from("logbook_entries")
-                .insert({ ...insertData, metadata: null })
-                .select()
-                .single();
-            
-            if (retryError) return NextResponse.json({ error: retryError.message }, { status: 500 });
-            return NextResponse.json({ success: true, entry: retryEntry });
-        }
+        console.error("Logbook insert error:", dbError.message);
+        // Do not leave a task behind that a retry would duplicate.
+        if (taskId) await supabase.from("tasks").delete().eq("id", taskId);
         return NextResponse.json({ error: dbError.message }, { status: 500 });
     }
 
-    // 2. Mirror to Telegram (fire & forget) - ONLY if not already sent as a photo
-    if (!telegramMessageId && botToken && chatId) {
+    // The entry is already saved: a failed copy is reported, not treated as an error.
+    let mirrored = !!telegramMessageId;
+    if (!mirrored && botToken && chatId) {
         try {
-            const telegramPayload: any = {
-                chat_id: chatId,
-                text: parentId ? text.trim() : `📓 *Bitácora (web)*\n\n${text.trim()}`,
-                parse_mode: "Markdown",
-            };
-
-            // If it's a reply, try to link it in Telegram too
-            if (parentId) {
-                const { data: parent } = await (supabase as any)
-                    .from("logbook_entries")
-                    .select("telegram_message_id")
-                    .eq("id", parentId)
-                    .eq("group_id", groupId)
-                    .single();
-                
-                if (parent?.telegram_message_id) {
-                    telegramPayload.reply_to_message_id = parent.telegram_message_id;
-                }
-            }
-
             const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(telegramPayload),
+                body: JSON.stringify({
+                    chat_id: chatId,
+                    text: telegramText.slice(0, MESSAGE_LIMIT),
+                    ...(parentTelegramId ? { reply_to_message_id: parentTelegramId } : {}),
+                }),
             });
-
-            if (tgRes.ok) {
-                const tgData = await tgRes.json();
-                const freshTgMsgId = tgData.result?.message_id;
-                
-                if (freshTgMsgId) {
-                    await (supabase as any)
-                        .from("logbook_entries")
-                        .update({ 
-                            telegram_message_id: freshTgMsgId,
-                            telegram_chat_id: chatId
-                        })
-                        .eq("id", entry.id);
-                }
+            const messageId = tgRes.ok ? (await tgRes.json()).result?.message_id : null;
+            if (messageId) {
+                mirrored = true;
+                await (supabase as any)
+                    .from("logbook_entries")
+                    .update({ telegram_message_id: messageId, telegram_chat_id: chatId })
+                    .eq("id", entry.id);
+            } else {
+                console.error("Telegram sendMessage failed", { status: tgRes.status });
             }
         } catch {
             console.error("Telegram mirror failed; credential-bearing request details omitted");
         }
     }
 
-    return NextResponse.json({ success: true, entry });
+    return NextResponse.json({ success: true, entry, mirrored: mirrored || !botToken || !chatId });
 }

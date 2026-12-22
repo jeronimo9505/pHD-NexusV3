@@ -1,20 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, getUser } from "@/lib/supabase/server";
-
-function parseTags(text: string): string[] {
-    const matches = text.match(/#[\w\u00C0-\u017F]+/g) || [];
-    return [...new Set(matches.map(t => t.slice(1).toLowerCase()))];
-}
-
-function parseLinks(text: string): Array<{ type: string; ref: string; label: string }> {
-    const re = /\[(muestra|tarea|reporte|sample|task|report):([\w-]+)\]/gi;
-    const links: Array<{ type: string; ref: string; label: string }> = [];
-    let m;
-    while ((m = re.exec(text)) !== null) {
-        links.push({ type: m[1].toLowerCase(), ref: m[2], label: `${m[1]}: ${m[2]}` });
-    }
-    return links;
-}
+import { parseLinks, parseTags } from "@/features/logbook/text";
 
 export async function PATCH(req: NextRequest) {
     const user = await getUser();
@@ -38,10 +24,15 @@ export async function PATCH(req: NextRequest) {
         .eq("id", id)
         .eq("group_id", groupId)
         .select()
-        .single();
+        .maybeSingle();
 
     if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    // RLS only lets authors edit; a blocked update returns no row and no error.
+    if (!entry) {
+        return NextResponse.json({ error: "Entry not found or not yours" }, { status: 404 });
     }
 
     return NextResponse.json({ success: true, entry });

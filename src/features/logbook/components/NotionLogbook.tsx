@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { ScientificText } from '@/components/ScientificText';
 import { cn } from '@/lib/utils';
 import {
+    createDocumentAction,
     getDocumentsAction,
     saveDocumentAction,
     deleteDocumentAction,
@@ -35,6 +36,7 @@ import {
     togglePinDocumentAction,
     askDocumentAIAction
 } from '../actions';
+import { createDocumentSaver, type SaveStatus } from '../document-saver';
 
 interface NotionLogbookProps {
     groupId: string;
@@ -60,150 +62,118 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
     const [loading, setLoading] = useState(true);
 
     // Editing states
-    const [titleVal, setTitleVal] = useState('');
-    const [contentVal, setContentVal] = useState('');
     const [editorMode, setEditorMode] = useState<'write' | 'preview' | 'split'>('write');
-    const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
+    const [saveStatuses, setSaveStatuses] = useState<Record<string, SaveStatus>>({});
 
     // AI states
     const [showAiModal, setShowAiModal] = useState(false);
     const [aiPrompt, setAiPrompt] = useState('');
     const [aiLoading, setAiLoading] = useState(false);
     const [aiResponse, setAiResponse] = useState('');
-    const [selectedText, setSelectedText] = useState('');
+    const [selection, setSelection] = useState({ start: 0, end: 0 });
 
     // Refs
     const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-    const savingRef = useRef<string | null>(null);
+    const aiRequestRef = useRef(0);
+    const [saver] = useState(() => createDocumentSaver({
+        save: (id, draft) => saveDocumentAction(id, groupId, draft.title, draft.content),
+        onStatus: (id, status) => {
+            setSaveStatuses(prev => ({ ...prev, [id]: status }));
+            if (status === 'error') toast.error('Could not save the page. Your text is still here; it will be retried on the next change.');
+        },
+    }));
 
-    // Load initial documents
+    // The list always holds the latest text, saved or not, so switching pages never shows an old version.
+    const selectedDoc = documents.find(d => d.id === selectedDocId);
+    const titleVal = selectedDoc?.title ?? '';
+    const contentVal = selectedDoc?.content ?? '';
+    const selectedText = contentVal.slice(selection.start, selection.end);
+    const saveStatus = (selectedDocId && saveStatuses[selectedDocId]) || 'saved';
+
     useEffect(() => {
-        loadDocuments();
+        let active = true;
+        getDocumentsAction(groupId).then(res => {
+            if (!active) return;
+            if (res.error || !res.data) {
+                toast.error('Failed to load notebook documents');
+            } else {
+                const docs = res.data as DocumentItem[];
+                setDocuments(docs);
+                setSelectedDocId(docs[0]?.id ?? null);
+            }
+        }).catch(() => {
+            if (active) toast.error('Failed to load notebook documents');
+        }).finally(() => {
+            if (active) setLoading(false);
+        });
+        return () => { active = false; };
     }, [groupId]);
 
-    const loadDocuments = async (autoSelectId?: string) => {
-        setLoading(true);
-        const res = await getDocumentsAction(groupId);
-        if (res.error) {
-            toast.error('Failed to load notebook documents');
-        } else if (res.data) {
-            const docs = res.data as unknown as DocumentItem[];
-            setDocuments(docs);
-            
-            // Auto select document if specified, or select the first if none is active
-            if (docs.length > 0) {
-                if (autoSelectId) {
-                    selectDocument(autoSelectId, docs);
-                } else if (!selectedDocId) {
-                    selectDocument(docs[0].id, docs);
-                }
-            } else {
-                setSelectedDocId(null);
-                setTitleVal('');
-                setContentVal('');
-            }
-        }
-        setLoading(false);
-    };
-
-    const selectDocument = (id: string, currentDocs: DocumentItem[]) => {
-        // Clear any unsaved pending debounces before switching
-        if (debounceTimeoutRef.current) {
-            clearTimeout(debounceTimeoutRef.current);
-            // Instantly save current document before switching
-            const activeDoc = currentDocs.find(d => d.id === selectedDocId);
-            if (activeDoc && (titleVal !== activeDoc.title || contentVal !== activeDoc.content)) {
-                saveDocumentAction(activeDoc.id, groupId, titleVal, contentVal);
-            }
-        }
-
-        const doc = currentDocs.find(d => d.id === id);
-        if (doc) {
-            setSelectedDocId(doc.id);
-            setTitleVal(doc.title);
-            setContentVal(doc.content);
-            setSaveStatus('saved');
-        }
-    };
-
-    // Auto-save logic (Debounce 1000ms)
-    const triggerAutoSave = (updatedTitle: string, updatedContent: string) => {
-        if (!selectedDocId) return;
-        setSaveStatus('saving');
-
-        if (debounceTimeoutRef.current) {
-            clearTimeout(debounceTimeoutRef.current);
-        }
-
-        debounceTimeoutRef.current = setTimeout(async () => {
-            savingRef.current = selectedDocId;
-            const res = await saveDocumentAction(selectedDocId, groupId, updatedTitle, updatedContent);
-            if (res.error) {
-                setSaveStatus('error');
-                toast.error('Could not auto-save changes');
-            } else if (res.data) {
-                setSaveStatus('saved');
-                const savedData = res.data as any;
-                // Quietly update documents list title/content without reloading whole list
-                setDocuments(prev => prev.map(d => d.id === selectedDocId ? {
-                    ...d,
-                    title: savedData.title,
-                    content: savedData.content,
-                    updated_at: savedData.updated_at
-                } : d));
-            }
-        }, 1000);
-    };
-
-    // Clean up timeout on unmount
+    // Save what is pending when leaving the notebook, and warn before closing the window.
     useEffect(() => {
-        return () => {
-            if (debounceTimeoutRef.current) {
-                clearTimeout(debounceTimeoutRef.current);
-            }
+        const warnUnsaved = (e: BeforeUnloadEvent) => {
+            if (saver.hasUnsaved()) e.preventDefault();
         };
-    }, []);
+        window.addEventListener('beforeunload', warnUnsaved);
+        return () => {
+            window.removeEventListener('beforeunload', warnUnsaved);
+            void saver.flushAll();
+        };
+    }, [saver]);
+
+    const selectDocument = (id: string) => {
+        if (selectedDocId) void saver.flush(selectedDocId);
+        setSelectedDocId(id);
+        setSelection({ start: 0, end: 0 });
+    };
+
+    const changeDocument = (changes: Partial<Pick<DocumentItem, 'title' | 'content'>>) => {
+        if (!selectedDoc) return;
+        const updated = { ...selectedDoc, ...changes };
+        setDocuments(prev => prev.map(d => d.id === updated.id ? { ...d, ...changes } : d));
+        saver.schedule(updated.id, { title: updated.title, content: updated.content });
+    };
 
     // Handlers for inputs
-    const handleTitleChange = (val: string) => {
-        setTitleVal(val);
-        triggerAutoSave(val, contentVal);
-    };
+    const handleTitleChange = (title: string) => changeDocument({ title });
 
-    const handleContentChange = (val: string) => {
-        setContentVal(val);
-        triggerAutoSave(titleVal, val);
+    const handleContentChange = (content: string) => {
+        setSelection({ start: 0, end: 0 });
+        changeDocument({ content });
     };
 
     // CRUD operations
     const handleCreatePage = async () => {
-        const tempId = crypto.randomUUID();
-        setSaveStatus('saving');
-        const res = await saveDocumentAction(tempId, groupId, 'Untitled Page', '');
-        if (res.error) {
+        const res = await createDocumentAction(groupId);
+        if (res.error || !res.data) {
             toast.error('Failed to create new page');
-        } else if (res.data) {
-            toast.success('New page created');
-            await loadDocuments((res.data as any).id);
+            return;
         }
+        const created = res.data as DocumentItem;
+        setDocuments(prev => [created, ...prev]);
+        setSearchQuery('');
+        setEditorMode('write');
+        selectDocument(created.id);
     };
 
     const handleDeletePage = async (id: string, e: React.MouseEvent) => {
         e.stopPropagation();
         if (!confirm('Are you sure you want to delete this page permanently? This action cannot be undone.')) return;
         
+        // A pending save must not reach the server after the deletion.
+        const draft = await saver.discard(id);
         const res = await deleteDocumentAction(id, groupId);
         if (res.error) {
             toast.error('Failed to delete page');
-        } else {
-            toast.success('Page deleted successfully');
-            if (selectedDocId === id) {
-                setSelectedDocId(null);
-                setTitleVal('');
-                setContentVal('');
-            }
-            await loadDocuments();
+            if (draft) saver.schedule(id, draft);
+            return;
+        }
+        toast.success('Page deleted successfully');
+        const remaining = documents.filter(d => d.id !== id);
+        setDocuments(prev => prev.filter(d => d.id !== id));
+        if (selectedDocId === id) {
+            setSelectedDocId(remaining[0]?.id ?? null);
+            setSelection({ start: 0, end: 0 });
         }
     };
 
@@ -215,7 +185,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
         const res = await togglePinDocumentAction(doc.id, nextState);
         if (res.error) {
             toast.error('Failed to update pin state');
-            loadDocuments();
+            setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, is_pinned: !nextState } : d));
         } else {
             toast.success(nextState ? 'Page pinned to top' : 'Page unpinned');
         }
@@ -229,7 +199,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
         const res = await toggleStarDocumentAction(doc.id, nextState);
         if (res.error) {
             toast.error('Failed to update star state');
-            loadDocuments();
+            setDocuments(prev => prev.map(d => d.id === doc.id ? { ...d, is_starred: !nextState } : d));
         } else {
             toast.success(nextState ? 'Added to Starred favorites' : 'Removed from Starred favorites');
         }
@@ -238,20 +208,15 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
     // AI Assistant logic
     const handleTextareaSelect = () => {
         if (!textareaRef.current) return;
-        const start = textareaRef.current.selectionStart;
-        const end = textareaRef.current.selectionEnd;
-        if (start !== end) {
-            const selection = textareaRef.current.value.substring(start, end);
-            setSelectedText(selection);
-        } else {
-            setSelectedText('');
-        }
+        setSelection({ start: textareaRef.current.selectionStart, end: textareaRef.current.selectionEnd });
     };
 
     const runAICommand = async (
         instruction: 'improve' | 'format_latex' | 'summarize' | 'explain' | 'generate_tags' | 'custom',
         customPromptText?: string
     ) => {
+        if (instruction === 'custom' && !customPromptText?.trim()) return;
+        const request = ++aiRequestRef.current;
         setAiLoading(true);
         setAiResponse('');
         setShowAiModal(true);
@@ -264,38 +229,37 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
             customPrompt: customPromptText
         });
 
+        if (request !== aiRequestRef.current) return; // Closed while it was running
         setAiLoading(false);
         if (res.error) {
             toast.error(res.error);
-            setAiResponse(`Error: ${res.error}`);
         } else if (res.text) {
             setAiResponse(res.text);
         }
     };
 
-    const handleApplyAIResponse = (action: 'replace' | 'insert' | 'append') => {
+    const closeAiModal = () => {
+        aiRequestRef.current++;
+        setShowAiModal(false);
+        setAiLoading(false);
+        setAiResponse('');
+    };
+
+    const handleApplyAIResponse = (action: 'replace' | 'insert') => {
         if (!aiResponse) return;
         
-        let newContent = contentVal;
-        
-        if (action === 'replace' && selectedText && textareaRef.current) {
-            // Replace selected block
-            const start = textareaRef.current.selectionStart;
-            const end = textareaRef.current.selectionEnd;
-            newContent = contentVal.substring(0, start) + aiResponse + contentVal.substring(end);
-        } else if (action === 'insert' && selectedText && textareaRef.current) {
-            // Insert after selected block
-            const end = textareaRef.current.selectionEnd;
-            newContent = contentVal.substring(0, end) + "\n\n" + aiResponse + contentVal.substring(end);
+        const { start, end } = selection;
+        let newContent: string;
+        if (action === 'replace' && selectedText) {
+            newContent = contentVal.slice(0, start) + aiResponse + contentVal.slice(end);
+        } else if (selectedText) {
+            newContent = contentVal.slice(0, end) + "\n\n" + aiResponse + contentVal.slice(end);
         } else {
-            // Append to bottom
             newContent = contentVal + (contentVal ? "\n\n" : "") + aiResponse;
         }
 
-        setContentVal(newContent);
-        triggerAutoSave(titleVal, newContent);
-        setShowAiModal(false);
-        setAiResponse('');
+        handleContentChange(newContent);
+        closeAiModal();
         setAiPrompt('');
         toast.success('AI changes applied to document');
     };
@@ -310,11 +274,8 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
     const starredDocs = filteredDocuments.filter(d => d.is_starred && !d.is_pinned);
     const otherDocs = filteredDocuments.filter(d => !d.is_pinned && !d.is_starred);
 
-    // Selected document details
-    const selectedDoc = documents.find(d => d.id === selectedDocId);
-
     return (
-        <div className="flex h-[calc(100vh-140px)] bg-[#0d0d0e] text-[#e3e3e3] border-t border-white/[0.04] overflow-hidden">
+        <div className="flex h-full bg-[#0d0d0e] text-[#e3e3e3] border-t border-white/[0.04] overflow-hidden">
             {/* --- SIDEBAR PANEL (w-72) --- */}
             <div className="w-[280px] border-r border-white/[0.06] bg-black/30 flex flex-col h-full overflow-hidden select-none">
                 <div className="p-4 border-b border-white/[0.05] space-y-3">
@@ -324,7 +285,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Buscar en páginas..."
+                            placeholder="Search pages..."
                             className="w-full bg-white/[0.03] border border-white/5 rounded-xl py-2 pl-9 pr-3 text-[11px] text-white placeholder-white/20 focus:outline-none focus:border-blue-500/30 focus:bg-white/[0.05] transition-all"
                         />
                     </div>
@@ -334,7 +295,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                         className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-blue-600/10 hover:bg-blue-600/20 border border-blue-500/20 text-blue-400 hover:text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer"
                     >
                         <Plus size={12} />
-                        Nueva Página
+                        New Page
                     </button>
                 </div>
 
@@ -350,14 +311,14 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                 <div className="space-y-1">
                                     <div className="px-2 mb-1 flex items-center gap-1.5 text-white/25">
                                         <Pin size={10} className="rotate-45" />
-                                        <span className="text-[8px] font-black uppercase tracking-widest">Fijados</span>
+                                        <span className="text-[8px] font-black uppercase tracking-widest">Pinned</span>
                                     </div>
                                     {pinnedDocs.map(doc => (
                                         <DocItemRow
                                             key={doc.id}
                                             doc={doc}
                                             active={doc.id === selectedDocId}
-                                            onClick={() => selectDocument(doc.id, documents)}
+                                            onClick={() => selectDocument(doc.id)}
                                             onTogglePin={(e) => handleTogglePin(doc, e)}
                                             onToggleStar={(e) => handleToggleStar(doc, e)}
                                             onDelete={(e) => handleDeletePage(doc.id, e)}
@@ -371,14 +332,14 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                 <div className="space-y-1">
                                     <div className="px-2 mb-1 flex items-center gap-1.5 text-white/25">
                                         <Star size={10} />
-                                        <span className="text-[8px] font-black uppercase tracking-widest">Favoritos</span>
+                                        <span className="text-[8px] font-black uppercase tracking-widest">Starred</span>
                                     </div>
                                     {starredDocs.map(doc => (
                                         <DocItemRow
                                             key={doc.id}
                                             doc={doc}
                                             active={doc.id === selectedDocId}
-                                            onClick={() => selectDocument(doc.id, documents)}
+                                            onClick={() => selectDocument(doc.id)}
                                             onTogglePin={(e) => handleTogglePin(doc, e)}
                                             onToggleStar={(e) => handleToggleStar(doc, e)}
                                             onDelete={(e) => handleDeletePage(doc.id, e)}
@@ -390,14 +351,14 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                             {/* --- ALL PAGES --- */}
                             <div className="space-y-1">
                                 <div className="px-2 mb-1 text-white/25">
-                                    <span className="text-[8px] font-black uppercase tracking-widest">Documentos</span>
+                                    <span className="text-[8px] font-black uppercase tracking-widest">Pages</span>
                                 </div>
                                 {otherDocs.map(doc => (
                                     <DocItemRow
                                         key={doc.id}
                                         doc={doc}
                                         active={doc.id === selectedDocId}
-                                        onClick={() => selectDocument(doc.id, documents)}
+                                        onClick={() => selectDocument(doc.id)}
                                         onTogglePin={(e) => handleTogglePin(doc, e)}
                                         onToggleStar={(e) => handleToggleStar(doc, e)}
                                         onDelete={(e) => handleDeletePage(doc.id, e)}
@@ -406,7 +367,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
 
                                 {filteredDocuments.length === 0 && (
                                     <div className="text-[10px] text-white/10 italic text-center py-8">
-                                        No se encontraron páginas
+                                        No pages found
                                     </div>
                                 )}
                             </div>
@@ -426,19 +387,19 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                 {saveStatus === 'saved' && (
                                     <div className="flex items-center gap-1.5 text-emerald-500/80 text-[10px] font-black uppercase tracking-wider">
                                         <CheckCircle2 size={12} />
-                                        Guardado en nube
+                                        Saved
                                     </div>
                                 )}
                                 {saveStatus === 'saving' && (
                                     <div className="flex items-center gap-1.5 text-blue-400 text-[10px] font-black uppercase tracking-wider animate-pulse">
                                         <Loader2 size={12} className="animate-spin" />
-                                        Guardando...
+                                        Saving...
                                     </div>
                                 )}
                                 {saveStatus === 'error' && (
                                     <div className="flex items-center gap-1.5 text-red-400 text-[10px] font-black uppercase tracking-wider">
                                         <AlertCircle size={12} />
-                                        Error al guardar
+                                        Not saved
                                     </div>
                                 )}
                             </div>
@@ -453,7 +414,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     )}
                                 >
                                     <FileEdit size={10} />
-                                    Editar
+                                    Edit
                                 </button>
                                 <button
                                     onClick={() => setEditorMode('preview')}
@@ -463,7 +424,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     )}
                                 >
                                     <Eye size={10} />
-                                    Vista Previa
+                                    Preview
                                 </button>
                                 <button
                                     onClick={() => setEditorMode('split')}
@@ -473,7 +434,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     )}
                                 >
                                     <Columns size={10} />
-                                    Dividido
+                                    Split
                                 </button>
                             </div>
 
@@ -481,32 +442,32 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                             <div className="flex items-center gap-2">
                                 {selectedText && (
                                     <span className="text-[10px] bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-md font-medium tracking-tight animate-in fade-in slide-in-from-right-1 duration-200">
-                                        &quot;{selectedText.substring(0, 15)}...&quot; seleccionado
+                                        &quot;{selectedText.substring(0, 15)}...&quot; selected
                                     </span>
                                 )}
                                 <div className="flex items-center gap-1 bg-gradient-to-r from-blue-600/10 to-indigo-600/10 p-0.5 border border-indigo-500/20 rounded-xl shadow-lg">
                                     <button
                                         onClick={() => runAICommand('improve')}
                                         className="p-2 text-white/40 hover:text-white hover:bg-white/[0.04] rounded-lg transition-all text-[10px] font-bold flex items-center gap-1.5 cursor-pointer"
-                                        title="Mejorar redacción científica"
+                                        title="Improve scientific writing"
                                     >
                                         <FileSignature size={12} className="text-blue-400" />
-                                        <span className="hidden xl:inline">Pulir Redacción</span>
+                                        <span className="hidden xl:inline">Polish Writing</span>
                                     </button>
                                     <button
                                         onClick={() => runAICommand('format_latex')}
                                         className="p-2 text-white/40 hover:text-white hover:bg-white/[0.04] rounded-lg transition-all text-[10px] font-bold flex items-center gap-1.5 cursor-pointer"
-                                        title="Formatear fórmulas a LaTeX y subíndices"
+                                        title="Format formulas as LaTeX and subscripts"
                                     >
                                         <Sparkles size={12} className="text-indigo-400" />
-                                        <span className="hidden xl:inline">Formato Científico</span>
+                                        <span className="hidden xl:inline">Scientific Format</span>
                                     </button>
                                     <button
                                         onClick={() => setShowAiModal(true)}
                                         className="p-2 text-indigo-400 hover:text-white hover:bg-indigo-600 rounded-lg transition-all text-[10px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                                     >
                                         <Sparkles size={12} className="fill-indigo-400 hover:fill-white" />
-                                        Preguntar IA
+                                        Ask AI
                                     </button>
                                 </div>
                             </div>
@@ -521,7 +482,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                         type="text"
                                         value={titleVal}
                                         onChange={(e) => handleTitleChange(e.target.value)}
-                                        placeholder="Título de la Página..."
+                                        placeholder="Page title..."
                                         className="w-full bg-transparent border-none outline-none text-[32px] font-black text-white placeholder-white/10 tracking-tight leading-tight mb-4 focus:ring-0 p-0"
                                     />
                                     <textarea
@@ -529,7 +490,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                         value={contentVal}
                                         onChange={(e) => handleContentChange(e.target.value)}
                                         onSelect={handleTextareaSelect}
-                                        placeholder="Empieza a escribir... Usa **negrita**, *cursiva*, `código`, subíndices como SiO_2, superíndices como 10^6, etiquetas como #SiO2 o fórmulas matemáticas como $E = h \cdot \nu$"
+                                        placeholder="Start writing... Use **bold**, *italic*, `code`, subscripts such as SiO_2, superscripts such as 10^6, tags such as #SiO2 or math formulas such as $E = h \cdot \nu$"
                                         className="flex-1 w-full bg-transparent border-none outline-none resize-none text-[16px] text-white/80 placeholder-white/5 leading-relaxed custom-scroll focus:ring-0 p-0"
                                     />
                                 </div>
@@ -544,7 +505,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                         {contentVal ? (
                                             <ScientificText text={contentVal} />
                                         ) : (
-                                            <span className="italic text-white/10 text-[14px]">Documento vacío. Cambia a &quot;Editar&quot; para empezar.</span>
+                                            <span className="italic text-white/10 text-[14px]">Empty page. Switch to &quot;Edit&quot; to start.</span>
                                         )}
                                     </div>
                                 </div>
@@ -558,7 +519,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                             type="text"
                                             value={titleVal}
                                             onChange={(e) => handleTitleChange(e.target.value)}
-                                            placeholder="Título de la Página..."
+                                            placeholder="Page title..."
                                             className="w-full bg-transparent border-none outline-none text-[24px] font-black text-white placeholder-white/10 tracking-tight mb-4 focus:ring-0 p-0"
                                         />
                                         <textarea
@@ -566,7 +527,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                             value={contentVal}
                                             onChange={(e) => handleContentChange(e.target.value)}
                                             onSelect={handleTextareaSelect}
-                                            placeholder="Escribe aquí..."
+                                            placeholder="Write here..."
                                             className="flex-1 w-full bg-transparent border-none outline-none resize-none text-[15px] text-white/70 placeholder-white/5 leading-relaxed custom-scroll focus:ring-0 p-0"
                                         />
                                     </div>
@@ -579,7 +540,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                             {contentVal ? (
                                                 <ScientificText text={contentVal} />
                                             ) : (
-                                                <span className="italic text-white/10 text-[13px]">Escribe en la izquierda para ver la previsualización científica...</span>
+                                                <span className="italic text-white/10 text-[13px]">Write on the left to see the scientific preview...</span>
                                             )}
                                         </div>
                                     </div>
@@ -591,10 +552,10 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                         <div className="px-8 py-3 bg-black/20 border-t border-white/[0.04] text-[10px] text-white/30 flex items-center justify-between select-none">
                             <div className="flex items-center gap-1.5">
                                 <HelpCircle size={10} />
-                                <span>Soporta fórmulas físicas y químicas en tiempo real</span>
+                                <span>Physics and chemistry formulas are rendered in the preview</span>
                             </div>
                             <div>
-                                Creado el {format(parseISO(selectedDoc.created_at), 'dd/MM/yyyy HH:mm')}
+                                Created {format(parseISO(selectedDoc.created_at), 'MMM d, yyyy HH:mm')}
                             </div>
                         </div>
                     </>
@@ -605,16 +566,16 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                             <BookOpen size={36} />
                         </div>
                         <h2 className="text-[14px] font-black uppercase tracking-[0.2em] text-white/30 mb-2">
-                            Cuaderno de Laboratorio
+                            Lab Notebook
                         </h2>
                         <p className="text-[11px] text-white/15 max-w-sm leading-relaxed mb-6 uppercase tracking-wider font-semibold">
-                            Crea una página o selecciona un documento de la barra lateral para empezar a redactar tus reportes y aplicar IA.
+                            Create a page or select one in the sidebar to start writing.
                         </p>
                         <button
                             onClick={handleCreatePage}
                             className="px-6 py-2.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-blue-500 transition-all shadow-lg shadow-blue-500/20 cursor-pointer"
                         >
-                            Crear Nueva Página
+                            Create New Page
                         </button>
                     </div>
                 )}
@@ -630,7 +591,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     <span className="text-[11px] font-black uppercase tracking-[0.15em]">NEXUS AI ASSISTANT</span>
                                 </div>
                                 <button
-                                    onClick={() => { setShowAiModal(false); setAiResponse(''); }}
+                                    onClick={closeAiModal}
                                     className="p-1 text-white/40 hover:text-white rounded-lg transition-colors cursor-pointer"
                                 >
                                     <X size={16} />
@@ -640,8 +601,8 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                             {/* Selection Warning/Context Info */}
                             {selectedText && (
                                 <div className="px-6 py-2.5 bg-blue-500/10 border-b border-blue-500/20 flex items-center justify-between text-[11px] text-blue-300 select-none">
-                                    <span>Actuando sobre el texto seleccionado ({selectedText.length} caracteres)</span>
-                                    <button onClick={() => setSelectedText('')} className="hover:text-white underline">Borrar selección</button>
+                                    <span>Working on the selected text ({selectedText.length} characters)</span>
+                                    <button onClick={() => setSelection({ start: 0, end: 0 })} className="hover:text-white underline">Clear selection</button>
                                 </div>
                             )}
 
@@ -654,8 +615,8 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     >
                                         <FileSignature size={14} className="text-blue-400" />
                                         <div>
-                                            <div className="font-bold text-white text-[11px]">Pulir Redacción</div>
-                                            <div className="text-[9px] text-white/40">Mejorar claridad científica</div>
+                                            <div className="font-bold text-white text-[11px]">Polish Writing</div>
+                                            <div className="text-[9px] text-white/40">Improve scientific clarity</div>
                                         </div>
                                     </button>
                                     <button
@@ -664,8 +625,8 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     >
                                         <Sparkles size={14} className="text-indigo-400" />
                                         <div>
-                                            <div className="font-bold text-white text-[11px]">Fórmulas & LaTeX</div>
-                                            <div className="text-[9px] text-white/40">Formatear variables químicas/físicas</div>
+                                            <div className="font-bold text-white text-[11px]">Formulas & LaTeX</div>
+                                            <div className="text-[9px] text-white/40">Format chemical and physical variables</div>
                                         </div>
                                     </button>
                                     <button
@@ -674,8 +635,8 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     >
                                         <BookOpen size={14} className="text-emerald-400" />
                                         <div>
-                                            <div className="font-bold text-white text-[11px]">Resumen de Nota</div>
-                                            <div className="text-[9px] text-white/40">Extraer parámetros clave</div>
+                                            <div className="font-bold text-white text-[11px]">Summarize Note</div>
+                                            <div className="text-[9px] text-white/40">Extract key parameters</div>
                                         </div>
                                     </button>
                                     <button
@@ -684,8 +645,8 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     >
                                         <FileText size={14} className="text-orange-400" />
                                         <div>
-                                            <div className="font-bold text-white text-[11px]">Explicar Conceptos</div>
-                                            <div className="text-[9px] text-white/40">Desglosar teorías y ecuaciones</div>
+                                            <div className="font-bold text-white text-[11px]">Explain Concepts</div>
+                                            <div className="text-[9px] text-white/40">Break down theories and equations</div>
                                         </div>
                                     </button>
                                     <button
@@ -694,8 +655,8 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                     >
                                         <Plus size={14} className="text-yellow-400" />
                                         <div>
-                                            <div className="font-bold text-white text-[11px]">Generar Hashtags (#tags)</div>
-                                            <div className="text-[9px] text-white/40">Analizar texto y proponer tags de biblioteca</div>
+                                            <div className="font-bold text-white text-[11px]">Generate Hashtags (#tags)</div>
+                                            <div className="text-[9px] text-white/40">Suggest library tags from the text</div>
                                         </div>
                                     </button>
                                 </div>
@@ -712,7 +673,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                             runAICommand('custom', aiPrompt);
                                         }
                                     }}
-                                    placeholder="Indícale qué hacer a Nexus AI sobre este documento..."
+                                    placeholder="Tell Nexus AI what to do with this page..."
                                     className="flex-1 bg-white/[0.02] border border-white/5 rounded-xl py-3 px-4 text-[13px] text-white placeholder-white/20 focus:outline-none focus:border-indigo-500/30 focus:bg-white/[0.04] transition-all resize-none outline-none leading-relaxed"
                                     rows={2}
                                 />
@@ -730,12 +691,12 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                 {aiLoading && (
                                     <div className="flex flex-col items-center justify-center py-10 gap-3 text-indigo-400">
                                         <Loader2 size={24} className="animate-spin" />
-                                        <span className="text-[10px] font-black uppercase tracking-widest animate-pulse">Nexus AI procesando...</span>
+                                        <span className="text-[10px] font-black uppercase tracking-widest animate-pulse">Nexus AI is working...</span>
                                     </div>
                                 )}
                                 {!aiLoading && aiResponse && (
                                     <div className="space-y-4">
-                                        <div className="text-[10px] font-black uppercase tracking-widest text-white/20">RESPUESTA DE IA</div>
+                                        <div className="text-[10px] font-black uppercase tracking-widest text-white/20">AI RESPONSE</div>
                                         <div className="text-[14px] text-white/90 leading-relaxed font-mono bg-black/30 border border-white/5 p-4 rounded-xl whitespace-pre-wrap leading-relaxed">
                                             {aiResponse}
                                         </div>
@@ -750,7 +711,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                                 className="px-3 py-2 bg-white/[0.04] hover:bg-white/[0.08] text-white/60 hover:text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 cursor-pointer"
                                             >
                                                 <Copy size={12} />
-                                                Copiar
+                                                Copy
                                             </button>
                                             {selectedText && (
                                                 <button
@@ -758,7 +719,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                                     className="px-4 py-2 bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-600 hover:text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 cursor-pointer"
                                                 >
                                                     <Check size={12} />
-                                                    Reemplazar Selección
+                                                    Replace Selection
                                                 </button>
                                             )}
                                             <button
@@ -766,7 +727,7 @@ export default function NotionLogbook({ groupId }: NotionLogbookProps) {
                                                 className="px-4 py-2 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-blue-500 transition-all flex items-center gap-1.5 cursor-pointer shadow-lg shadow-blue-500/10"
                                             >
                                                 <Check size={12} />
-                                                Insertar abajo
+                                                Insert Below
                                             </button>
                                         </div>
                                     </div>

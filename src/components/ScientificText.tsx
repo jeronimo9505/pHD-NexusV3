@@ -35,7 +35,7 @@ export function ScientificText({ text, className, onTagClick }: ScientificTextPr
 
     // 2. Split by major formatting tokens
     // Order: Bold, Italic, Code, Sub/Sup, Hashtags
-    const parts = processedText.split(/(\*\*.*?\*\*|\*.*?\*|(?:\w+)?(?:_|(?:\_{.*?}))(?:(?:\d+)|(?:{.*?}))|(?:\w+)?(?:\^|(?:\^{.*?}))(?:(?:\d+)|(?:{.*?}))|`.*?`|#[a-zA-Z0-9_áéíóúÁÉÍÓÚ]+)/g);
+    const parts = processedText.split(/(\*\*.*?\*\*|\*.*?\*|(?:\w+)?(?:_|(?:\_{.*?}))(?:(?:\d+)|(?:{.*?}))|(?:\w+)?(?:\^|(?:\^{.*?}))(?:(?:\d+)|(?:{.*?}))|`.*?`|#[\w\u00C0-\u017F]+)/g);
 
     return (
         <span className={cn("whitespace-pre-wrap", className)}>

@@ -26,6 +26,24 @@ export async function getDocumentsAction(groupId: string) {
     return { data: data as any };
 }
 
+export async function createDocumentAction(groupId: string) {
+    const supabase = await createClient();
+    const user = await getUser();
+    if (!user) return { error: 'Unauthorized' };
+
+    const { data, error } = await (supabase as any)
+        .from('logbook_documents')
+        .insert({ group_id: groupId, user_id: user.id, title: 'Untitled Page', content: '' })
+        .select()
+        .single();
+
+    if (error) {
+        console.error('[logbook_actions] Error creating document:', error);
+        return { error: error.message };
+    }
+    return { data: data as any };
+}
+
 export async function saveDocumentAction(id: string, groupId: string, title: string, content: string) {
     const supabase = await createClient();
     const user = await getUser();
@@ -33,21 +51,21 @@ export async function saveDocumentAction(id: string, groupId: string, title: str
 
     const { data, error } = await (supabase as any)
         .from('logbook_documents')
-        .upsert({
-            id,
-            group_id: groupId,
-            user_id: user.id,
+        .update({
             title: title || 'Untitled Page',
             content: content || '',
             updated_at: new Date().toISOString()
         })
-        .select()
-        .single();
+        .eq('id', id)
+        .eq('group_id', groupId)
+        .select('id')
+        .maybeSingle();
 
     if (error) {
         console.error('[logbook_actions] Error saving document:', error);
         return { error: error.message };
     }
+    if (!data) return { error: 'The page no longer exists or you cannot edit it' };
     return { data: data as any };
 }
 
@@ -56,16 +74,19 @@ export async function deleteDocumentAction(id: string, groupId: string) {
     const user = await getUser();
     if (!user) return { error: 'Unauthorized' };
 
-    const { error } = await (supabase as any)
+    const { data, error } = await (supabase as any)
         .from('logbook_documents')
         .delete()
         .eq('id', id)
-        .eq('group_id', groupId);
+        .eq('group_id', groupId)
+        .select('id')
+        .maybeSingle();
 
     if (error) {
         console.error('[logbook_actions] Error deleting document:', error);
         return { error: error.message };
     }
+    if (!data) return { error: 'The page was not deleted' };
     return { success: true };
 }
 

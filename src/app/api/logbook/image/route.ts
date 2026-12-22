@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, getUser } from '@/lib/supabase/server';
 
+/** Telegram connections fail now and then; one retry avoids a broken image. */
+async function fetchTelegram(url: string, options: RequestInit) {
+    try {
+        return await fetch(url, options);
+    } catch {
+        return fetch(url, options);
+    }
+}
+
 export async function GET(req: NextRequest) {
     const user = await getUser();
     if (!user) return new NextResponse('Unauthorized', { status: 401 });
@@ -22,7 +31,7 @@ export async function GET(req: NextRequest) {
 
     try {
         // 1. Get file path from Telegram
-        const fileRes = await fetch(`https://api.telegram.org/bot${botToken}/getFile?file_id=${encodeURIComponent(fileId)}`, { cache: 'no-store' });
+        const fileRes = await fetchTelegram(`https://api.telegram.org/bot${botToken}/getFile?file_id=${encodeURIComponent(fileId)}`, { cache: 'no-store' });
         const fileData = await fileRes.json();
         const filePath = fileData.result?.file_path;
 
@@ -39,13 +48,11 @@ export async function GET(req: NextRequest) {
             cache: 'no-store'
         };
 
-        const mediaRes = await fetch(telegramUrl, fetchOptions);
+        const mediaRes = await fetchTelegram(telegramUrl, fetchOptions);
         
         if (!mediaRes.ok && mediaRes.status !== 206) {
             return new NextResponse('Failed to fetch from Telegram', { status: mediaRes.status });
         }
-
-        const buffer = await mediaRes.arrayBuffer();
 
         // 3. Determine content type
         let contentType = mediaRes.headers.get('content-type') || 'application/octet-stream';
@@ -67,7 +74,8 @@ export async function GET(req: NextRequest) {
         const contentLength = mediaRes.headers.get('content-length');
         if (contentLength) responseHeaders.set('Content-Length', contentLength);
 
-        return new NextResponse(buffer, {
+        // Streamed because Vercel limits buffered responses to 4.5 MB, less than many videos.
+        return new NextResponse(mediaRes.body, {
             status: mediaRes.status,
             headers: responseHeaders
         });
